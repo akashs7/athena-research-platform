@@ -1,0 +1,144 @@
+"""SQLAlchemy models for the data platform.
+
+Three tables, matching the "timestamped feature vector" design:
+  * Candle              -- raw OHLCV, the immutable ground truth.
+  * OptionChainSnapshot  -- per-strike option chain rows at a point in time.
+  * FeatureVector        -- one computed row per (ts, symbol, feature_version),
+                            the thing the research platform actually consumes.
+  * IngestionRun         -- observability: did each ingestion cycle succeed?
+
+`feature_version` on FeatureVector and `ingested_at` (distinct from the event
+time `ts`) are deliberate: they are what let later backtests detect and avoid
+look-ahead bias / silently mixing feature logic versions together.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Candle(Base):
+    __tablename__ = "candles"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    interval_minutes: Mapped[int] = mapped_column(Integer)
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[float] = mapped_column(Float, default=0.0)
+
+    __table_args__ = (
+        UniqueConstraint("ts", "symbol", "interval_minutes", name="uq_candle_ts_symbol_interval"),
+    )
+
+
+class OptionChainSnapshot(Base):
+    __tablename__ = "option_chain_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    expiry: Mapped[str] = mapped_column(String(16))
+    strike: Mapped[float] = mapped_column(Float)
+    option_type: Mapped[str] = mapped_column(String(2))
+    ltp: Mapped[float] = mapped_column(Float, default=0.0)
+    open_interest: Mapped[float] = mapped_column(Float, default=0.0)
+    volume: Mapped[float] = mapped_column(Float, default=0.0)
+    iv: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class FeatureVector(Base):
+    __tablename__ = "feature_vectors"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    vwap: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ema20: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ema50: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rsi: Mapped[float | None] = mapped_column(Float, nullable=True)
+    macd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    macd_signal: Mapped[float | None] = mapped_column(Float, nullable=True)
+    atr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    adx: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    pcr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    oi_change: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_pain: Mapped[float | None] = mapped_column(Float, nullable=True)
+    atm_iv: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    india_vix: Mapped[float | None] = mapped_column(Float, nullable=True)
+    us_vix: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sp500_change_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    feature_version: Mapped[str] = mapped_column(String(16))
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("ts", "symbol", "feature_version", name="uq_fv_ts_symbol_version"),
+    )
+
+
+class GlobalMarketSnapshot(Base):
+    """Raw global-market context values (India VIX, US VIX, S&P 500 overnight
+    change, etc.), one row per indicator per cycle. Generic key/value shape
+    (rather than fixed columns) so new global indicators can be added later
+    without a schema migration -- only the ones actually wired into
+    FeatureVector (above) flow into the signal model.
+    """
+
+    __tablename__ = "global_market_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    indicator: Mapped[str] = mapped_column(String(32), index=True)
+    value: Mapped[float] = mapped_column(Float)
+
+    __table_args__ = (
+        UniqueConstraint("ts", "indicator", name="uq_global_market_ts_indicator"),
+    )
+
+
+class ModelWeightSnapshot(Base):
+    """One fitted set of signal-model weights for a symbol, produced by
+    `research.tuning.retrain_weights()`. Append-only: every retrain adds a
+    new row rather than overwriting, so `research.signal_model.SignalModel`
+    can fall back to the latest one while older snapshots stay around for
+    auditing how tuning has drifted over time.
+    """
+
+    __tablename__ = "model_weight_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    bias: Mapped[float] = mapped_column(Float)
+    # {indicator_name: {"weight": float, "mean": float, "std": float}}
+    weights_json: Mapped[dict] = mapped_column(JSON)
+    horizon_minutes: Mapped[int] = mapped_column(Integer)
+    n_samples: Mapped[int] = mapped_column(Integer)
+    train_score: Mapped[float] = mapped_column(Float)
+    feature_version: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class IngestionRun(Base):
+    __tablename__ = "ingestion_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(64), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="RUNNING")
+    message: Mapped[str | None] = mapped_column(String(512), nullable=True)

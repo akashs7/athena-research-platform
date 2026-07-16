@@ -1,0 +1,14 @@
+growwapi
+pyotp
+pandas
+numpy
+yfinance
+SQLAlchemy>=2.0
+pydantic-settings
+python-dotenv
+streamlit
+plotly
+pytest
+
+# Uncomment when pointing DATABASE_URL at Postgres/Cloud SQL/TimescaleDB instead of SQLite:
+# psycopg2-binary

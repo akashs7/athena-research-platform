@@ -1,0 +1,96 @@
+"""The feature assembly pipeline: turns raw Candle history + the latest
+options aggregates into one FeatureVector row.
+
+This is deliberately the ONE place that knows how to build a feature vector.
+Both the live scheduler and (later) the backtesting engine should call
+`compute_feature_vector` so live and backtest features are guaranteed to be
+computed identically -- the single biggest practical defense against
+train/serve skew and look-ahead bias.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pandas as pd
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from config.settings import settings
+from data_platform.features import technical
+from data_platform.storage.models import Candle, FeatureVector
+
+
+def _load_recent_candles(session: Session, symbol: str, interval_minutes: int, lookback: int = 300) -> pd.DataFrame:
+    stmt = (
+        select(Candle)
+        .where(Candle.symbol == symbol, Candle.interval_minutes == interval_minutes)
+        .order_by(Candle.ts.desc())
+        .limit(lookback)
+    )
+    rows = list(reversed(session.execute(stmt).scalars().all()))  # oldest -> newest
+    if not rows:
+        return pd.DataFrame(columns=["ts", "open", "high", "low", "close", "volume"])
+    return pd.DataFrame(
+        [{"ts": r.ts, "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume} for r in rows]
+    )
+
+
+def compute_feature_vector(
+    session: Session,
+    symbol: str,
+    pcr: float | None = None,
+    max_pain: float | None = None,
+    atm_iv: float | None = None,
+    oi_change: float | None = None,
+    india_vix: float | None = None,
+    us_vix: float | None = None,
+    sp500_change_pct: float | None = None,
+) -> FeatureVector | None:
+    """Builds and persists one FeatureVector row using only candles already
+    in the store (i.e. ts <= now). Returns None if there's no candle data yet.
+    """
+    df = _load_recent_candles(session, symbol, interval_minutes=1)
+    if df.empty:
+        return None
+
+    df["ema20"] = technical.ema(df["close"], 20)
+    df["ema50"] = technical.ema(df["close"], 50)
+    df["rsi"] = technical.rsi(df["close"], 14)
+    macd_df = technical.macd(df["close"])
+    df["atr"] = technical.atr(df)
+    df["adx"] = technical.adx(df)
+    df["vwap"] = technical.vwap(df)
+
+    last = df.iloc[-1]
+
+    fv = FeatureVector(
+        ts=last["ts"],
+        symbol=symbol,
+        price=float(last["close"]),
+        vwap=_safe_float(last["vwap"]),
+        ema20=_safe_float(last["ema20"]),
+        ema50=_safe_float(last["ema50"]),
+        rsi=_safe_float(last["rsi"]),
+        macd=_safe_float(macd_df["macd"].iloc[-1]),
+        macd_signal=_safe_float(macd_df["signal"].iloc[-1]),
+        atr=_safe_float(last["atr"]),
+        adx=_safe_float(last["adx"]),
+        pcr=pcr,
+        oi_change=oi_change,
+        max_pain=max_pain,
+        atm_iv=atm_iv,
+        india_vix=india_vix,
+        us_vix=us_vix,
+        sp500_change_pct=sp500_change_pct,
+        feature_version=settings.feature_version,
+        ingested_at=datetime.now(timezone.utc),
+    )
+    session.add(fv)
+    return fv
+
+
+def _safe_float(value) -> float | None:
+    if value is None or pd.isna(value):
+        return None
+    return float(value)

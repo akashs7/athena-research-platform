@@ -1,0 +1,301 @@
+"""Thin wrapper around the Groww Trading API (``growwapi`` python SDK).
+
+Design goals:
+  * A single place that knows how Groww's auth/session model works, so the
+    rest of the codebase never touches ``growwapi`` directly.
+  * Falls back to a deterministic MOCK MODE (simulated random-walk prices +
+    synthetic option chain) whenever credentials or the SDK are missing, so
+    ingestors, the feature pipeline, and the dashboard are all runnable and
+    demoable with zero external dependencies.
+  * Normalizes Groww's responses (which use exchange-local timestamp strings)
+    into timezone-aware UTC ``datetime`` objects, so nothing downstream has
+    to think about IST vs UTC.
+
+Reference: https://groww.in/trade-api/docs/python-sdk
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import time
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from config.settings import settings
+
+logger = logging.getLogger(__name__)
+
+IST = ZoneInfo("Asia/Kolkata")
+
+try:
+    from growwapi import GrowwAPI, GrowwFeed  # type: ignore
+    from growwapi.groww.exceptions import GrowwAPIException  # type: ignore
+    import pyotp  # type: ignore
+
+    _GROWW_SDK_AVAILABLE = True
+except ImportError:  # pragma: no cover - exercised only when SDK isn't installed
+    _GROWW_SDK_AVAILABLE = False
+
+    class GrowwAPIException(Exception):  # type: ignore
+        """Stand-in so callers can always `except GrowwAPIException` even when
+        the SDK isn't installed (mock mode never raises it in that case)."""
+
+# Maps a candle interval expressed in minutes to the GrowwAPI.CANDLE_INTERVAL_*
+# constant name, and the max days of history Groww will serve per single
+# get_historical_candles request (per "Backtesting Data Limits" in their docs).
+# Full history is available back to 2020, you just have to page through it in
+# these chunk sizes -- see data_platform/ingestors/historical_backfill.py.
+_INTERVAL_TO_CONST = {
+    1: "CANDLE_INTERVAL_MIN_1",
+    2: "CANDLE_INTERVAL_MIN_2",
+    3: "CANDLE_INTERVAL_MIN_3",
+    5: "CANDLE_INTERVAL_MIN_5",
+    10: "CANDLE_INTERVAL_MIN_10",
+    15: "CANDLE_INTERVAL_MIN_15",
+    30: "CANDLE_INTERVAL_MIN_30",
+    60: "CANDLE_INTERVAL_HOUR_1",
+    240: "CANDLE_INTERVAL_HOUR_4",
+    1440: "CANDLE_INTERVAL_DAY",
+    10080: "CANDLE_INTERVAL_WEEK",
+}
+
+MAX_DAYS_PER_REQUEST = {
+    1: 30, 2: 30, 3: 30, 5: 30,
+    10: 90, 15: 90, 30: 90,
+    60: 180, 240: 180, 1440: 180, 10080: 180,
+}
+
+
+def _parse_groww_timestamp(value: str) -> datetime:
+    """Groww returns candle timestamps as 'YYYY-MM-DD HH:mm:ss' or
+    'YYYY-MM-DDTHH:mm:ss', in exchange-local (IST) time."""
+    naive = datetime.fromisoformat(value.replace(" ", "T"))
+    return naive.replace(tzinfo=IST).astimezone(timezone.utc)
+
+
+class GrowwClient:
+    """Auth + the handful of Groww endpoints the data platform needs."""
+
+    def __init__(self) -> None:
+        self._api = None
+        self._feed = None
+        self.mock_mode = not (
+            _GROWW_SDK_AVAILABLE and settings.groww_api_key and settings.groww_totp_secret
+        )
+        if self.mock_mode:
+            logger.warning(
+                "GrowwClient running in MOCK MODE (missing growwapi SDK or "
+                "GROWW_API_KEY/GROWW_TOTP_SECRET). Simulated data will be used."
+            )
+        self._mock_price_state: dict[str, float] = {}
+        self._mock_prev_oi: dict[str, float] = {}
+
+    # -- auth -----------------------------------------------------------
+    def _ensure_session(self) -> None:
+        """Lazily creates a GrowwAPI session using the TOTP flow.
+
+        Access tokens expire daily at 6 AM IST. Rather than tracking expiry
+        ourselves, we simply create one session per process; the ingestion
+        entrypoint is invoked as a short-lived job (Cloud Run Job / cron) so a
+        fresh process naturally gets a fresh token each run.
+        """
+        if self.mock_mode or self._api is not None:
+            return
+        totp = pyotp.TOTP(settings.groww_totp_secret).now()
+        access_token = GrowwAPI.get_access_token(api_key=settings.groww_api_key, totp=totp)
+        self._api = GrowwAPI(access_token)
+        logger.info("Groww session established")
+
+    def _ensure_feed(self):
+        """Lazily creates the GrowwFeed websocket client (separate from the
+        plain REST session), used only as a fallback -- see
+        ``get_live_index_value``."""
+        self._ensure_session()
+        if self._feed is None:
+            self._feed = GrowwFeed(self._api)
+        return self._feed
+
+    def get_live_index_value(self, exchange: str, segment: str, index_symbol: str) -> float | None:
+        """Fetches the *current* index value via the GrowwFeed websocket.
+
+        Fallback for Trading API subscription plans that exclude "Live Data"
+        and "Backtesting APIs" (only Orders/Portfolio/Margin/User/Instruments
+        + Feed/WebSocket are included) -- on those plans ``get_quote`` and
+        ``get_historical_candles`` always raise ``GrowwAPIException: Access
+        forbidden for this request``. Feed only exposes the latest value (no
+        history), so callers can only build a single-point synthetic candle
+        from it, not a real OHLCV window. Upgrading the subscription to
+        include Live Data/Backtesting APIs removes the need for this path.
+        """
+        if self.mock_mode:
+            return None
+        feed = self._ensure_feed()
+        instruments = [{"exchange": exchange, "segment": segment, "exchange_token": index_symbol}]
+        feed.subscribe_index_value(instruments)
+        try:
+            time.sleep(2)  # give the websocket a moment to receive the first tick
+            data = feed.get_index_value()
+            return data.get(exchange, {}).get(segment, {}).get(index_symbol, {}).get("value")
+        finally:
+            feed.unsubscribe_index_value(instruments)
+
+    # -- live snapshot data ------------------------------------------------
+    def get_quote(self, exchange: str, segment: str, trading_symbol: str) -> dict:
+        if self.mock_mode:
+            return self._mock_quote(trading_symbol)
+        self._ensure_session()
+        return self._api.get_quote(exchange=exchange, segment=segment, trading_symbol=trading_symbol)
+
+    # -- historical / backtesting candles ----------------------------------
+    def get_historical_candles(
+        self,
+        exchange: str,
+        segment: str,
+        groww_symbol: str,
+        start_time: datetime,
+        end_time: datetime,
+        interval_minutes: int = 1,
+        allow_feed_fallback: bool = True,
+    ) -> list[tuple[datetime, float, float, float, float, float, float | None]]:
+        """Returns a list of (ts_utc, open, high, low, close, volume, open_interest).
+
+        Used identically by the live ingestor (small recent window, called
+        every minute) and the historical backfill job (large chunked
+        windows), so live and backtest data always share the exact same
+        parsing/normalization logic -- one of the guardrails against
+        look-ahead bias / train-serve skew described in the project README.
+
+        ``allow_feed_fallback``: if the account's subscription plan excludes
+        Live Data/Backtesting APIs, Groww raises ``GrowwAPIException: Access
+        forbidden for this request`` here. When True (the default, used by
+        the live per-minute ingestor), that's caught and a single-point
+        synthetic candle from the Feed/WebSocket API is returned instead. Set
+        to False (used by the bulk historical backfill job) to let the
+        exception propagate, so the caller can switch to a real historical
+        data source (e.g. yfinance) instead of getting single-tick candles.
+        """
+        if self.mock_mode:
+            return self._mock_candles(groww_symbol, start_time, end_time, interval_minutes)
+
+        self._ensure_session()
+        const_name = _INTERVAL_TO_CONST.get(interval_minutes)
+        if const_name is None:
+            raise ValueError(f"Unsupported interval_minutes={interval_minutes}")
+        candle_interval = getattr(self._api, const_name)
+
+        try:
+            resp = self._api.get_historical_candles(
+                exchange=exchange,
+                segment=segment,
+                groww_symbol=groww_symbol,
+                start_time=start_time.strftime("%Y-%m-%d %H:%M:%S"),
+                end_time=end_time.strftime("%Y-%m-%d %H:%M:%S"),
+                candle_interval=candle_interval,
+            )
+        except GrowwAPIException as exc:
+            if "forbidden" not in str(exc).lower() or not allow_feed_fallback:
+                raise
+            logger.warning(
+                "%s: REST historical-candles endpoint forbidden (subscription plan "
+                "excludes Live Data/Backtesting APIs) -- falling back to a single "
+                "live value via the Feed/WebSocket API (no real history available "
+                "this way).",
+                groww_symbol,
+            )
+            index_symbol = groww_symbol.split("-")[-1]  # e.g. "NSE-NIFTY" -> "NIFTY"
+            value = self.get_live_index_value(exchange, segment, index_symbol)
+            if value is None:
+                return []
+            now_minute = end_time.replace(second=0, microsecond=0)
+            return [(now_minute, value, value, value, value, 0.0, None)]
+
+        out = []
+        for row in resp.get("candles", []):
+            ts_str, o, h, l, c, v, *rest = row
+            oi = rest[0] if rest else None
+            out.append((_parse_groww_timestamp(ts_str), o, h, l, c, v, oi))
+        return out
+
+    def get_expiries(self, exchange: str, underlying_symbol: str) -> list[str]:
+        """Note: requires the "Backtesting/Live Data" subscription tier --
+        raises ``GrowwAPIException: Access forbidden for this request`` on
+        plans that only include Orders/Portfolio/Margin/User/Instruments +
+        Feed. There is no Feed-based fallback for option-chain data."""
+        if self.mock_mode:
+            return [self._mock_next_expiry()]
+        self._ensure_session()
+        resp = self._api.get_expiries(exchange=exchange, underlying_symbol=underlying_symbol)
+        return resp.get("expiries", [])
+
+    def get_option_chain(self, exchange: str, underlying: str, expiry_date: str) -> dict:
+        """Same subscription-tier caveat as ``get_expiries`` -- see there."""
+        if self.mock_mode:
+            return self._mock_option_chain(underlying)
+        self._ensure_session()
+        return self._api.get_option_chain(exchange=exchange, underlying=underlying, expiry_date=expiry_date)
+
+    # -- mock data generators ----------------------------------------------
+    def _mock_quote(self, symbol: str) -> dict:
+        price = self._advance_mock_price(symbol)
+        return {"last_price": price, "ohlc": {"open": price, "high": price, "low": price, "close": price}}
+
+    def _advance_mock_price(self, symbol: str) -> float:
+        base = self._mock_price_state.setdefault(symbol, 52000.0 if "BANK" in symbol else 25000.0)
+        new_price = max(base + random.gauss(0, base * 0.0008), 1.0)
+        self._mock_price_state[symbol] = new_price
+        return new_price
+
+    def _mock_candles(
+        self, symbol: str, start_time: datetime, end_time: datetime, interval_minutes: int
+    ) -> list[tuple[datetime, float, float, float, float, float, float | None]]:
+        candles = []
+        ts = start_time
+        step = timedelta(minutes=interval_minutes)
+        while ts <= end_time:
+            o = self._mock_price_state.get(symbol, 25000.0)
+            c = self._advance_mock_price(symbol)
+            h = max(o, c) + abs(random.gauss(0, 2))
+            l = min(o, c) - abs(random.gauss(0, 2))
+            vol = random.uniform(1_000, 50_000)
+            candles.append((ts.replace(tzinfo=timezone.utc), o, h, l, c, vol, None))
+            ts += step
+        return candles
+
+    def _mock_next_expiry(self) -> str:
+        today = datetime.now(IST).date()
+        days_ahead = (3 - today.weekday()) % 7  # next Thursday
+        return (today + timedelta(days=days_ahead)).isoformat()
+
+    def _mock_option_chain(self, symbol: str) -> dict:
+        underlying_ltp = self._advance_mock_price(symbol)
+        step = 50 if "BANK" not in symbol else 100
+        atm = round(underlying_ltp / step) * step
+        strikes = {}
+        prev_total_oi = self._mock_prev_oi.get(symbol, 0.0)
+        total_oi = 0.0
+        for i in range(-10, 11):
+            strike = atm + i * step
+            moneyness = abs(strike - underlying_ltp)
+            ce_oi = max(random.uniform(500, 5000) * (1 + moneyness / 500), 0)
+            pe_oi = max(random.uniform(500, 6000) * (1 + moneyness / 500), 0)
+            total_oi += ce_oi + pe_oi
+            iv = random.uniform(11, 18)
+            strikes[str(strike)] = {
+                "CE": {
+                    "trading_symbol": f"{symbol}{strike:.0f}CE",
+                    "ltp": max(underlying_ltp - strike, 0) + random.uniform(5, 50),
+                    "open_interest": ce_oi,
+                    "volume": random.uniform(100, 5000),
+                    "greeks": {"iv": iv},
+                },
+                "PE": {
+                    "trading_symbol": f"{symbol}{strike:.0f}PE",
+                    "ltp": max(strike - underlying_ltp, 0) + random.uniform(5, 50),
+                    "open_interest": pe_oi,
+                    "volume": random.uniform(100, 5000),
+                    "greeks": {"iv": iv},
+                },
+            }
+        self._mock_prev_oi[symbol] = total_oi
+        return {"underlying_ltp": underlying_ltp, "strikes": strikes}
