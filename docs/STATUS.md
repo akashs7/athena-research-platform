@@ -7,7 +7,7 @@ the source of truth for "where are we" rather than re-deriving it from chat
 history. See [README.md](../README.md) for setup/usage and
 [ARCHITECTURE.md](./ARCHITECTURE.md) for design rationale.
 
-_Last updated: 2026-07-16_
+_Last updated: 2026-07-20_
 
 See also: [ARCHITECTURE.md](./ARCHITECTURE.md) (component design) and
 [LOW_LEVEL_DESIGN.md](./LOW_LEVEL_DESIGN.md) (per-function reference +
@@ -24,7 +24,7 @@ data-flow diagrams).
 - Storage: SQLAlchemy models, SQLite by default (Postgres/TimescaleDB
   swap-in via `DATABASE_URL`).
 - Streamlit monitoring dashboard (`dashboard/app.py`).
-- Full pytest suite passing (25 tests as of 2026-07-16).
+- Full pytest suite passing (35 tests as of 2026-07-20).
 
 ### Phase 1 — Weighted signal model: 🚧 In progress
 - `research/indicators.py` (extensible registry), `research/signal_model.py`
@@ -34,9 +34,19 @@ data-flow diagrams).
 - Not yet built: rule-based strategy engine, event-driven backtester with
   transaction costs/slippage, first hypothesis tests.
 
-### Phase 3 — Global-markets features: 🚧 Partially started
+### Phase 3 — Global markets + sentiment: 🚧 Partially started
 - India VIX / US VIX / S&P 500 change wired into `FeatureVector` via
-  `GlobalMarketsClient` (yfinance). GIFT Nifty / news-sentiment not started.
+  `GlobalMarketsClient` (yfinance).
+- MarketAux pre-calculated article/entity scores are the primary sentiment
+  source when its API token is configured; Google News RSS + local VADER title
+  scoring remains the no-key/outage fallback. Provider results are persisted
+  in auditable per-symbol `SentimentSnapshot` rows and reused for 10 minutes
+  to stay within the free plan's 100-request daily allowance. Recency-weighted
+  `news_sentiment` and `news_volume` flow into feature version `v3`; current
+  sentiment is never attached to an old candle when market data does not
+  advance.
+- Still pending: GIFT Nifty, US futures, source-quality weighting, and the
+  tabled Athena-owned GCP NLP sentiment model evaluation.
 
 ### Groww data-source access — resolved for candles, blocked for options
 - Root cause (confirmed by user): current Groww subscription is "Access to
@@ -69,7 +79,8 @@ data-flow diagrams).
 - [ ] Phase 1: rule-based strategy engine + event-driven backtester.
 - [ ] Phase 2: ML layer (XGBoost/LightGBM, purged walk-forward CV,
       triple-barrier labeling, SHAP ablations) — not started.
-- [ ] Phase 3 remainder: news/sentiment ingestion, GIFT Nifty — not started.
+- [ ] Phase 3 remainder: GIFT Nifty, US futures, sentiment source-quality
+  weighting, and the tabled Athena-owned GCP NLP model.
 - [ ] Phase 4 (LLM reasoning layer), Phase 5 (paper-trading engine),
       Phase 6 (production hardening) — not started.
 

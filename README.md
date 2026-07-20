@@ -40,13 +40,18 @@ flowchart LR
   Yahoo Finance (via `yfinance`): India VIX, US VIX, S&P 500 overnight change.
   No API key required; falls back to simulated values (MOCK MODE) if
   `yfinance` isn't installed or a live fetch fails.
+* **`data_platform/sentiment_client.py`** — the only file that fetches news
+  sentiment. Uses MarketAux's pre-calculated article/entity scores when
+  `MARKETAUX_API_TOKEN` is configured, with Google News RSS + local VADER
+  title scoring as a no-key fallback. Preserves scored article metadata for
+  audit and reuses API snapshots for 10 minutes to respect free-tier quotas.
 * **`data_platform/ingestors/`** — `market_data.py` (1-min candles),
   `option_chain.py` (PCR/OI/max pain/IV), `global_markets.py` (India
   VIX/US VIX/S&P 500 change, once per cycle), `historical_backfill.py` (bulk
   historical load; falls back to yfinance for symbols/intervals Groww's
   plan forbids, chunked per Groww's per-request limits).
-* **`data_platform/features/`** — causal (no look-ahead) technical
-  indicators and options-derived features. `pipeline.py` assembles one
+* **`data_platform/features/`** — causal (no look-ahead) technical,
+  options, global-market, and news-sentiment features. `pipeline.py` assembles one
   `FeatureVector` row per symbol per cycle — the single function that both
   live ingestion and (later) backtesting will call, so features are computed
   identically in both contexts.
@@ -96,6 +101,26 @@ pytest
    GROWW_API_KEY=...
    GROWW_TOTP_SECRET=...
    ```
+
+### MarketAux pre-calculated sentiment (recommended)
+
+Create a free API token at https://www.marketaux.com/register. MarketAux
+provides the primary article/entity sentiment score; when it is unavailable or
+not configured, Athena automatically falls back to Google News RSS + local
+VADER title scoring.
+
+On macOS, store the token in Keychain rather than plaintext `.env`:
+
+```bash
+security add-generic-password -U -s athena-research-platform -a MARKETAUX_API_TOKEN -w
+```
+
+Enter the token at the secure prompt. Athena reads it automatically. The free
+plan allows 100 requests/day and three articles/request, so the default
+`SENTIMENT_REFRESH_MINUTES=10` reuses recent snapshots and keeps two tracked
+symbols within the daily allowance. See `.env.example` for optional article
+limit and publisher-domain settings.
+
 4. Backfill history (chunked automatically per Groww's per-request limits;
    full history is available back to 2020):
    ```bash

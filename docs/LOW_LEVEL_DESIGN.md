@@ -11,7 +11,7 @@ docs rather than replacing them:
   moves between modules. Update it whenever a function is added, removed,
   renamed, or its signature/behavior changes materially.
 
-_Last updated: 2026-07-16_
+_Last updated: 2026-07-20_
 
 ---
 
@@ -24,6 +24,7 @@ sequenceDiagram
     participant Sched as run_ingestion.run_once()
     participant Groww as GrowwClient
     participant Yahoo as GlobalMarketsClient
+    participant News as MarketAux / RSS fallback
     participant DB as SQLite/Postgres
     participant Pipeline as features.pipeline
 
@@ -32,6 +33,11 @@ sequenceDiagram
     Yahoo->>DB: INSERT GlobalMarketSnapshot (per indicator)
 
     loop for each symbol in settings.symbols
+        Sched->>News: ingest_sentiment(client, symbol, reuse_within_minutes=10)
+        News->>News: MarketAux entity scores or RSS/VADER fallback
+        News->>DB: INSERT or reuse SentimentSnapshot
+        News-->>Sched: {news_sentiment, news_volume}
+
         Sched->>Groww: ingest_recent_candles(client, symbol)
         Groww->>Groww: get_historical_candles(..., allow_feed_fallback=True)
         Note over Groww: forbidden? -> get_live_index_value() via GrowwFeed
@@ -44,18 +50,19 @@ sequenceDiagram
         Groww->>DB: INSERT OptionChainSnapshot rows (per strike/leg)
         Groww-->>Sched: {pcr, max_pain, atm_iv, oi_change}
 
-        Sched->>Pipeline: compute_feature_vector(session, symbol, **option_features, **global_features)
+        Sched->>Pipeline: compute_feature_vector(..., **option_features, **global_features, **sentiment_features)
         Pipeline->>DB: SELECT recent Candle rows (lookback=300)
         Pipeline->>Pipeline: technical.ema/rsi/macd/atr/adx/vwap
-        Pipeline->>DB: INSERT FeatureVector row
+        Pipeline->>DB: INSERT v3 FeatureVector only after a new candle
     end
 
-    Sched->>DB: INSERT IngestionRun row per step (SUCCESS/FAILED)
+    Sched->>DB: INSERT IngestionRun row per step (SUCCESS/SKIPPED/FAILED)
 ```
 
 Every step above is wrapped by `_record_run()`, which writes an
 `IngestionRun` row before and after each labeled step (`global_markets`,
-`market_data:{symbol}`, `option_chain:{symbol}`, `feature_pipeline:{symbol}`)
+`sentiment:{symbol}`, `market_data:{symbol}`, `option_chain:{symbol}`,
+`feature_pipeline:{symbol}`)
 so a failure in one step (e.g. options forbidden) doesn't block the others
 and is independently visible in the dashboard's "Ingestion health" table.
 
@@ -106,8 +113,8 @@ train-serve skew).
 | Function/Class | Signature | Purpose |
 |---|---|---|
 | `_read_keychain_secret` | `(account: str) -> str \| None` | Reads a secret from the macOS Keychain (service `athena-research-platform`) via the `security` CLI. Returns `None` on any failure (non-macOS, missing item, timeout) so callers fall back silently. |
-| `Settings` | `pydantic_settings.BaseSettings` | Central config, loaded from env vars / `.env`. Fields: `environment`, `database_url`, `groww_api_key`, `groww_api_secret`, `groww_totp_secret`, `ingestion_symbols`, `feature_version`. |
-| `Settings._fill_groww_secrets_from_keychain` | model_validator (after) | If `groww_api_key`/`groww_totp_secret` are unset after env/`.env` loading, fills them from the Keychain as a local-dev convenience. |
+| `Settings` | `pydantic_settings.BaseSettings` | Central config, loaded from env vars / `.env`. Includes environment/database, Groww credentials, MarketAux token/article/domain/refresh settings, ingestion symbols, and feature version (`v3`). |
+| `Settings._fill_secrets_from_keychain` | model_validator (after) | If `groww_api_key`, `groww_totp_secret`, or `marketaux_api_token` are unset after env/`.env` loading, fills them from macOS Keychain as a local-dev convenience. |
 | `Settings.symbols` | `@property -> list[str]` | Parses `ingestion_symbols` ("NIFTY,BANKNIFTY") into an uppercased list. |
 | `settings` | module-level singleton | The one `Settings()` instance every other module imports. |
 
@@ -169,14 +176,15 @@ functions on the models themselves beyond SQLAlchemy's ORM machinery.
 |---|---|---|---|
 | `Candle` | `ts, symbol, interval_minutes, open, high, low, close, volume` | `(ts, symbol, interval_minutes)` | Immutable ground-truth OHLCV. |
 | `OptionChainSnapshot` | `ts, symbol, expiry, strike, option_type, ltp, open_interest, volume, iv` | — | Per-strike/per-leg option chain snapshot at a point in time. |
-| `FeatureVector` | `ts, symbol, price, vwap, ema20, ema50, rsi, macd, macd_signal, atr, adx, pcr, oi_change, max_pain, atm_iv, india_vix, us_vix, sp500_change_pct, feature_version, ingested_at` | `(ts, symbol, feature_version)` | The computed row the signal model/research consumes. `feature_version` + `ingested_at` (distinct from event `ts`) support leakage/drift auditing. |
+| `FeatureVector` | Technical, options, global-market, `news_sentiment`, `news_volume`, version/audit fields | `(ts, symbol, feature_version)` | The computed row the signal model/research consumes. `feature_version` + `ingested_at` (distinct from event `ts`) support leakage/drift auditing. |
 | `GlobalMarketSnapshot` | `ts, indicator, value` | `(ts, indicator)` | Generic key/value store for raw global-market indicators — new indicators need no schema migration. |
+| `SentimentSnapshot` | `ts, symbol, score, article_count, positive_count, negative_count, neutral_count, source, headlines_json` | `(ts, symbol, source)` | Auditable aggregate plus the exact scored headline metadata used for one sentiment cycle. |
 | `ModelWeightSnapshot` | `symbol, bias, weights_json, horizon_minutes, n_samples, train_score, feature_version, created_at` | — (append-only) | One fitted signal-model weight set per retrain; `SignalModel.load()` always takes the latest per symbol. |
 | `IngestionRun` | `source, started_at, finished_at, status, message` | — | Observability: one row per ingestion step per cycle. |
 
 | Function | Signature | Purpose |
 |---|---|---|
-| `init_db` | `() -> None` | `Base.metadata.create_all(engine)` — safe to call on every process start. |
+| `init_db` | `() -> None` | Creates missing tables and runs the small additive feature-column migration — safe on every process start. |
 | `get_session` | `@contextmanager () -> Iterator[Session]` | Yields a `Session`; commits on success, rolls back on exception, always closes. The standard "with get_session() as session:" pattern used everywhere. |
 
 ---
@@ -207,6 +215,17 @@ functions on the models themselves beyond SQLAlchemy's ORM machinery.
 | Function | Signature | Purpose |
 |---|---|---|
 | `ingest_global_markets` | `(client: GlobalMarketsClient) -> dict` | Calls `client.get_snapshot()`, writes one `GlobalMarketSnapshot` row per non-`None` indicator at the current minute-truncated timestamp, returns the snapshot dict for the feature pipeline. Runs once per cycle (shared across all symbols), not once per symbol. |
+
+## 9a. `data_platform/sentiment_client.py` & `ingestors/sentiment.py`
+
+| Function/Method | Signature | Purpose |
+|---|---|---|
+| `MarketAuxSentimentClient.get_snapshot` | `(symbol, now=None) -> dict \| None` | Fetches recent MarketAux articles, consumes its pre-calculated entity sentiment, aggregates entities by match strength and articles by relevance/12-hour recency decay, and returns the common auditable snapshot contract. |
+| `FallbackSentimentClient.get_snapshot` | `(symbol, now=None) -> dict \| None` | Uses MarketAux when configured and falls back to RSS/VADER when the primary provider returns no usable snapshot. |
+| `NewsSentimentClient.get_snapshot` | `(symbol, now=None) -> dict \| None` | Fetches symbol-specific Google News RSS, keeps the preceding 24 hours, scores titles locally with VADER, and returns a 12-hour-decay weighted score plus counts and headline audit metadata. |
+| `NewsSentimentClient._fetch_rss` | `(query) -> bytes` | Fetches the fixed Google News RSS HTTPS endpoint with no API key. |
+| `NewsSentimentClient._parse_and_score` | `(xml_payload, now) -> list[dict]` | Parses RSS items, rejects future/old items, and adds VADER compound score to each headline. |
+| `ingest_sentiment` | `(client, symbol, reuse_within_minutes=0) -> dict \| None` | Reuses a recent persisted snapshot when quota-aware caching is enabled; otherwise persists one idempotent minute-level `SentimentSnapshot`. Returns only `news_sentiment` and `news_volume` for feature assembly. |
 
 ---
 
@@ -244,7 +263,7 @@ Inputs are the raw dict shape from `GrowwClient.get_option_chain` /
 | Function | Signature | Purpose |
 |---|---|---|
 | `_load_recent_candles` | `(session, symbol, interval_minutes, lookback=300) -> pd.DataFrame` | Loads the most recent `lookback` `Candle` rows (oldest→newest order) for a symbol/interval into a DataFrame. Empty DataFrame (not an exception) if no data. |
-| `compute_feature_vector` | `(session, symbol, pcr=None, max_pain=None, atm_iv=None, oi_change=None, india_vix=None, us_vix=None, sp500_change_pct=None) -> FeatureVector \| None` | **The single feature-assembly entrypoint** used by both live ingestion and any future backtester. Loads recent candles, computes `ema20/ema50/rsi/macd/macd_signal/atr/adx/vwap` via `technical.py`, builds and `session.add()`s a `FeatureVector` row (not committed — caller's transaction), stamps `feature_version` from `settings` and `ingested_at = now()`. Returns `None` if there's no candle data yet. |
+| `compute_feature_vector` | `(session, symbol, ..., sp500_change_pct=None, news_sentiment=None, news_volume=None) -> FeatureVector \| None` | **The single feature-assembly entrypoint**. Computes technicals and attaches aligned options/global/news inputs. Reuses an existing row for the same `(ts, symbol, feature_version)` rather than duplicating it. |
 | `_safe_float` | `(value) -> float \| None` | Converts pandas `NaN`/`None` to `None`, else `float(value)`. |
 
 ---
@@ -255,8 +274,8 @@ Inputs are the raw dict shape from `GrowwClient.get_option_chain` /
 |---|---|---|
 | `is_market_hours` | `(now_ist: datetime \| None = None) -> bool` | `True` iff weekday and `09:15 <= time <= 15:30` IST. |
 | `_resolve_nearest_expiry` | `(client: GrowwClient, symbol: str) -> str \| None` | Fetches expiries, returns the earliest one `>= today` (falls back to the first listed expiry if all are in the past, or `None` if the list is empty). |
-| `_record_run` | `(source: str, fn: Callable[[], None]) -> None` | Wraps one ingestion step: writes an `IngestionRun` row (`RUNNING`), calls `fn()`, catches **any** exception (logs it), then updates the row to `SUCCESS`/`FAILED` + message + `finished_at`. This is what makes each step's failure independent/observable. |
-| `run_once` | `(force: bool = False) -> None` | One full ingestion + feature cycle for all `settings.symbols`. Skips entirely outside market hours unless `force=True`. Order: `init_db()` → `ingest_global_markets` (once) → per symbol: `ingest_recent_candles` → resolve expiry + `ingest_option_chain` → `compute_feature_vector` (merging global + option features). Every step goes through `_record_run`. |
+| `_record_run` | `(source: str, fn: Callable[[], None]) -> None` | Records each independent step as `SUCCESS`, expected `SKIPPED`, or unexpected `FAILED`. |
+| `run_once` | `(force: bool = False) -> None` | Order: global markets once; then per symbol sentiment → market candle → options → feature vector. Feature computation is skipped when no new candle arrives, preventing current context from being attached to an old timestamp. |
 | `__main__` block | — | CLI: `--loop` (sleep to keep a steady 60s cadence, accounting for elapsed run time) or single-shot; `--force` to bypass market-hours gating. |
 
 ---
@@ -269,7 +288,7 @@ Inputs are the raw dict shape from `GrowwClient.get_option_chain` /
 | `register_indicator` | `(name: str, extractor: Extractor, description: str = "") -> None` | Registers (or replaces) an indicator by name in the module-level `_REGISTRY` dict. |
 | `indicators` | `() -> list[Indicator]` | All registered indicators, in insertion order. |
 | `extract_raw` | `(fv: FeatureVector) -> dict[str, float \| None]` | Runs every registered extractor against one `FeatureVector`; `None` for unavailable data (never coerced to 0). |
-| `_ema_cross`, `_price_vs_vwap`, `_rsi_centered`, `_macd_hist_norm`, `_adx_strength`, `_pcr`, `_oi_change_norm`, `_atm_iv`, `_india_vix`, `_us_vix`, `_sp500_change_pct` | `(fv: FeatureVector) -> float \| None` | The 11 built-in extractors, each derived from existing `FeatureVector` fields (see table below). Registered at module import time via `register_indicator(...)` calls at the bottom of the file. |
+| Built-in extractors | `(fv: FeatureVector) -> float \| None` | Includes technicals, options, global markets, and `_news_sentiment`; registered at import time. |
 
 Built-in indicator registry (name → formula):
 
@@ -298,7 +317,7 @@ automatically fits it a weight on the next retrain, no other code changes.
 | `IndicatorWeight` | `@dataclass(frozen=True) {weight, mean, std}` | One indicator's fitted weight + standardization params. |
 | `SignalResult` | `@dataclass(frozen=True) {score, raw, contributions, snapshot_id, trained_at, n_indicators_used}` | Output of `SignalModel.score()`. `score` ∈ [-1, 1] (tanh-squashed), `raw` = pre-squash bias + weighted z-sum, `contributions` = per-indicator `weight * z` for explainability. |
 | `SignalModel.__init__` | `(symbol, bias, weights: dict[str, IndicatorWeight], snapshot_id=None, trained_at=None)` | Plain constructor. |
-| `SignalModel.load` | `@classmethod (session, symbol) -> SignalModel` | Loads the latest `ModelWeightSnapshot` for `symbol` (by `created_at desc`); falls back to `_default()` if none exists yet. |
+| `SignalModel.load` | `@classmethod (session, symbol) -> SignalModel` | Loads the latest snapshot matching both symbol and active feature version; otherwise falls back to `_default()`. |
 | `SignalModel._default` | `@classmethod (symbol) -> SignalModel` | Equal-weight (`1/n`), unstandardized (`mean=0, std=1`) fallback model — used until the first successful retrain for a symbol. |
 | `SignalModel.is_tuned` | `@property -> bool` | `True` iff loaded from a real snapshot (`snapshot_id is not None`). |
 | `SignalModel.score` | `(fv: FeatureVector) -> SignalResult` | For each registered indicator with a non-`None` raw value and a known weight (`std != 0`): standardizes (`z = (raw - mean) / std`), multiplies by weight, sums into `total` (starting from `bias`). Final `score = tanh(total)`. |
@@ -314,7 +333,7 @@ automatically fits it a weight on the next retrain, no other code changes.
 | `_load_candles` | `(session, symbol, since: datetime) -> list[Candle]` | All 1-min `Candle` rows for `symbol`, `ts >= since`, ascending. |
 | `_forward_return_labels` | `(feature_vectors, candles, horizon_minutes, max_gap_minutes=15) -> list[float \| None]` | For each `FeatureVector`, finds the first candle at/after `ts + horizon_minutes` within `max_gap_minutes` tolerance (avoids bogus labels across overnight/weekend gaps) and computes `(candle.close / fv.price) - 1`. `None` where no valid future candle exists (label not yet available). |
 | `_fit_ridge` | `(X: np.ndarray, y: np.ndarray, alpha: float) -> np.ndarray` | Closed-form ridge regression `w = (XᵀX + αI)⁻¹Xᵀy`, with the intercept column (column 0) left unregularized. |
-| `retrain_weights` | `(session, symbol, horizon_minutes=90, lookback_days=30, alpha=1.0) -> ModelWeightSnapshot` | Loads feature vectors + candles for the lookback window, computes forward-return labels, drops rows with any missing indicator or label, standardizes each indicator column (mean/std, guarding against `std == 0`), fits ridge regression, computes R², builds and `session.add()`s a new `ModelWeightSnapshot` (not committed — caller's transaction). Raises `InsufficientDataError` if fewer than `MIN_TRAINING_SAMPLES` usable rows. |
+| `retrain_weights` | `(session, symbol, horizon_minutes=90, lookback_days=30, alpha=1.0) -> ModelWeightSnapshot` | Keeps indicators with at least 30 observed samples, mean-imputes their missing values (standardized zero), fits ridge, and stores the active-version snapshot. Optional new indicators therefore do not erase older usable rows. |
 
 ---
 
@@ -335,10 +354,9 @@ in execution order:
 
 1. **Setup**: `init_db()`, warns if running in mock mode (no Groww creds).
 2. **Sidebar controls**: symbol selector (`settings.symbols`), candle lookback slider, feature-version caption.
-3. **Data load** (one `get_session()` block): last `lookback` `Candle` rows, last `lookback` `FeatureVector` rows, the latest `OptionChainSnapshot` batch (by most recent `ts` for the symbol), last 10 `IngestionRun` rows.
-4. **Column 1**: candlestick chart (Plotly) from candles; line charts for EMA20/EMA50, RSI, MACD/signal from feature vectors.
-5. **Column 2**: latest feature-vector metrics (price, VWAP, RSI, PCR, max pain, ATM IV, India VIX, US VIX, S&P 500 change); **Signal model** section — `SignalModel.load()` + `.score()` on the latest feature vector, contribution breakdown table, and a "Retrain weights now" button that calls `retrain_weights()` directly and commits on success (or shows the `InsufficientDataError` message); **Ingestion health** table from `IngestionRun` rows.
-6. **Bottom**: pivoted option-chain table (strike × {CE, PE} → ltp/OI/IV) for the nearest expiry.
+3. **Data load**: selected-symbol candles/features/options/sentiment and selected-symbol ingestion health (plus shared global markets).
+4. **Guided View**: market/freshness status, signal guide, current indicator readout including news sentiment, latest auditable headline snapshot, hypothesis/confidence/stance, and model detail.
+5. **Raw Data**: original charts, full latest feature metrics including sentiment score/volume, model controls, ingestion health, and option-chain table.
 
 ---
 

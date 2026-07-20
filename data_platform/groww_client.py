@@ -136,7 +136,24 @@ class GrowwClient:
         try:
             time.sleep(2)  # give the websocket a moment to receive the first tick
             data = feed.get_index_value()
-            return data.get(exchange, {}).get(segment, {}).get(index_symbol, {}).get("value")
+            if not isinstance(data, dict):
+                logger.warning(
+                    "%s: Groww Feed returned no index-value payload; no live candle will be created",
+                    index_symbol,
+                )
+                return None
+            exchange_data = data.get(exchange)
+            segment_data = exchange_data.get(segment) if isinstance(exchange_data, dict) else None
+            index_data = segment_data.get(index_symbol) if isinstance(segment_data, dict) else None
+            value = index_data.get("value") if isinstance(index_data, dict) else None
+            if value is None:
+                logger.warning(
+                    "%s: Groww Feed payload did not contain the requested index value; "
+                    "no live candle will be created",
+                    index_symbol,
+                )
+                return None
+            return float(value)
         finally:
             feed.unsubscribe_index_value(instruments)
 

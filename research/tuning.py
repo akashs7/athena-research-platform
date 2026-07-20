@@ -113,29 +113,40 @@ def retrain_weights(
     candles = _load_candles(session, symbol, since)
 
     labels = _forward_return_labels(feature_vectors, candles, horizon_minutes)
-    names = [ind.name for ind in indicators()]
+    all_names = [ind.name for ind in indicators()]
 
-    rows: list[list[float]] = []
+    raw_rows: list[dict[str, float | None]] = []
     ys: list[float] = []
     for fv, label in zip(feature_vectors, labels):
         if label is None:
             continue
-        raw = extract_raw(fv)
-        if any(raw.get(name) is None for name in names):
-            continue
-        rows.append([raw[name] for name in names])
+        raw_rows.append(extract_raw(fv))
         ys.append(label)
 
-    if len(rows) < MIN_TRAINING_SAMPLES:
+    if len(raw_rows) < MIN_TRAINING_SAMPLES:
         raise InsufficientDataError(
-            f"Only {len(rows)} labeled samples available for {symbol} "
+            f"Only {len(raw_rows)} labeled samples available for {symbol} "
             f"(need >= {MIN_TRAINING_SAMPLES}). Collect more live data and retry."
         )
 
-    X_raw = np.array(rows, dtype=float)
+    names = [
+        name
+        for name in all_names
+        if sum(row.get(name) is not None for row in raw_rows) >= MIN_TRAINING_SAMPLES
+    ]
+    if not names:
+        raise InsufficientDataError(
+            f"No indicator has at least {MIN_TRAINING_SAMPLES} usable samples for {symbol}."
+        )
+
+    X_raw = np.array(
+        [[np.nan if row.get(name) is None else row[name] for name in names] for row in raw_rows],
+        dtype=float,
+    )
     y = np.array(ys, dtype=float)
 
-    means = X_raw.mean(axis=0)
+    means = np.nanmean(X_raw, axis=0)
+    X_raw = np.where(np.isnan(X_raw), means, X_raw)
     stds = X_raw.std(axis=0)
     stds[stds == 0] = 1.0
     X_std = (X_raw - means) / stds
@@ -159,7 +170,7 @@ def retrain_weights(
         bias=bias,
         weights_json=weights_json,
         horizon_minutes=horizon_minutes,
-        n_samples=len(rows),
+        n_samples=len(raw_rows),
         train_score=r2,
         feature_version=settings.feature_version,
         created_at=datetime.now(timezone.utc),

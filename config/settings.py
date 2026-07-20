@@ -56,15 +56,22 @@ class Settings(BaseSettings):
     groww_api_secret: str | None = None
     groww_totp_secret: str | None = None
 
+    # MarketAux supplies pre-calculated entity sentiment from article text.
+    # The free plan returns at most three articles and allows 100 requests/day.
+    marketaux_api_token: str | None = None
+    marketaux_max_articles: int = 3
+    marketaux_domains: str = ""
+    sentiment_refresh_minutes: int = 10
+
     ingestion_symbols: str = "NIFTY,BANKNIFTY"
 
     # Bump whenever feature-calculation logic changes so research code can
     # tell old and new feature vectors apart (see FeatureVector.feature_version).
-    feature_version: str = "v1"
+    feature_version: str = "v3"
 
     @model_validator(mode="after")
-    def _fill_groww_secrets_from_keychain(self) -> "Settings":
-        """If GROWW_API_KEY/GROWW_TOTP_SECRET aren't set via env/.env (the
+    def _fill_secrets_from_keychain(self) -> "Settings":
+        """If API secrets aren't set via env/.env (the
         recommended setup -- keep them out of plain text entirely), fall back
         to the macOS Keychain. Local dev convenience; production should use
         Secret Manager instead (see docs/ARCHITECTURE.md)."""
@@ -78,6 +85,11 @@ class Settings(BaseSettings):
             if found:
                 self.groww_totp_secret = found
                 logger.info("Loaded GROWW_TOTP_SECRET from macOS Keychain")
+        if not self.marketaux_api_token:
+            found = _read_keychain_secret("MARKETAUX_API_TOKEN")
+            if found:
+                self.marketaux_api_token = found
+                logger.info("Loaded MARKETAUX_API_TOKEN from macOS Keychain")
         return self
 
     @property

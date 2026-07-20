@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from config.settings import settings
 from data_platform.storage.models import Base, Candle, FeatureVector
 from research import indicators as indicators_module
 from research.signal_model import SignalModel
@@ -51,7 +52,7 @@ def _make_feature_vector(ts: datetime, price: float, ema_gap: float) -> FeatureV
         india_vix=13.0,
         us_vix=15.0,
         sp500_change_pct=0.0,
-        feature_version="v1",
+        feature_version=settings.feature_version,
         ingested_at=ts,
     )
 

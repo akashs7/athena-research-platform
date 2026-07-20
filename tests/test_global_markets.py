@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from data_platform.features.pipeline import compute_feature_vector
 from data_platform.global_markets_client import GlobalMarketsClient
-from data_platform.storage.models import Base, Candle
+from data_platform.storage.models import Base, Candle, FeatureVector
 
 
 def test_snapshot_has_expected_keys():
@@ -69,3 +69,23 @@ def test_compute_feature_vector_stores_global_market_fields():
         assert fv.india_vix == 12.5
         assert fv.us_vix == 14.2
         assert fv.sp500_change_pct == -0.3
+
+
+def test_compute_feature_vector_reuses_existing_row_for_same_candle_timestamp():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        ts = datetime(2026, 1, 5, 9, 15, tzinfo=timezone.utc)
+        session.add(Candle(ts=ts, symbol="NIFTY", interval_minutes=1, open=100, high=101, low=99, close=100, volume=1000))
+        session.commit()
+
+        first = compute_feature_vector(session, "NIFTY", india_vix=12.5)
+        session.commit()
+        second = compute_feature_vector(session, "NIFTY", india_vix=99.0)
+        session.commit()
+
+        assert first is not None
+        assert second is not None
+        assert second.id == first.id
+        assert second.india_vix == 12.5
+        assert session.query(FeatureVector).count() == 1

@@ -114,6 +114,10 @@ def _sp500_change_pct(fv: FeatureVector) -> "float | None":
     return fv.sp500_change_pct
 
 
+def _news_sentiment(fv: FeatureVector) -> "float | None":
+    return fv.news_sentiment
+
+
 register_indicator("ema_cross", _ema_cross, "Fast/slow EMA divergence, normalized by price")
 register_indicator("price_vs_vwap", _price_vs_vwap, "Price distance from session VWAP")
 register_indicator("rsi_centered", _rsi_centered, "RSI(14) centered at 50, scaled to [-1, 1]")
@@ -125,3 +129,4 @@ register_indicator("atm_iv", _atm_iv, "At-the-money implied volatility (%)")
 register_indicator("india_vix", _india_vix, "India VIX (NSE fear gauge)")
 register_indicator("us_vix", _us_vix, "US VIX (CBOE fear gauge)")
 register_indicator("sp500_change_pct", _sp500_change_pct, "S&P 500 overnight session % change (global market sentiment)")
+register_indicator("news_sentiment", _news_sentiment, "Recency-weighted news sentiment in [-1, 1]")

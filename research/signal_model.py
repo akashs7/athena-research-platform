@@ -16,6 +16,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from config.settings import settings
 from data_platform.storage.models import FeatureVector, ModelWeightSnapshot
 from research.indicators import extract_raw, indicators
 
@@ -62,7 +63,10 @@ class SignalModel:
         to retrain (see `research.tuning`)."""
         stmt = (
             select(ModelWeightSnapshot)
-            .where(ModelWeightSnapshot.symbol == symbol)
+            .where(
+                ModelWeightSnapshot.symbol == symbol,
+                ModelWeightSnapshot.feature_version == settings.feature_version,
+            )
             .order_by(ModelWeightSnapshot.created_at.desc())
             .limit(1)
         )

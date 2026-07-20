@@ -8,6 +8,7 @@ pydantic-settings
 python-dotenv
 streamlit
 plotly
+vaderSentiment
 pytest
 
 # Uncomment when pointing DATABASE_URL at Postgres/Cloud SQL/TimescaleDB instead of SQLite:

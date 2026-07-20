@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from config.settings import settings
@@ -25,6 +25,25 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, future=True)
 def init_db() -> None:
     """Creates tables if they don't exist yet. Safe to call on every process start."""
     Base.metadata.create_all(engine)
+    _ensure_feature_vector_columns()
+
+
+def _ensure_feature_vector_columns() -> None:
+    """Small additive migration for deployments created before sentiment
+    fields existed. A full migration framework can replace this when schema
+    changes become more frequent."""
+    inspector = inspect(engine)
+    if "feature_vectors" not in inspector.get_table_names():
+        return
+    existing = {column["name"] for column in inspector.get_columns("feature_vectors")}
+    additions = {
+        "news_sentiment": "FLOAT",
+        "news_volume": "FLOAT",
+    }
+    with engine.begin() as connection:
+        for column, sql_type in additions.items():
+            if column not in existing:
+                connection.execute(text(f"ALTER TABLE feature_vectors ADD COLUMN {column} {sql_type}"))
 
 
 @contextmanager

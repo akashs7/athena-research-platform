@@ -83,6 +83,9 @@ class FeatureVector(Base):
     us_vix: Mapped[float | None] = mapped_column(Float, nullable=True)
     sp500_change_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    news_sentiment: Mapped[float | None] = mapped_column(Float, nullable=True)
+    news_volume: Mapped[float | None] = mapped_column(Float, nullable=True)
+
     feature_version: Mapped[str] = mapped_column(String(16))
     ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -108,6 +111,27 @@ class GlobalMarketSnapshot(Base):
 
     __table_args__ = (
         UniqueConstraint("ts", "indicator", name="uq_global_market_ts_indicator"),
+    )
+
+
+class SentimentSnapshot(Base):
+    """Auditable aggregate and source headlines for one symbol and cycle."""
+
+    __tablename__ = "sentiment_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    score: Mapped[float] = mapped_column(Float)
+    article_count: Mapped[int] = mapped_column(Integer)
+    positive_count: Mapped[int] = mapped_column(Integer)
+    negative_count: Mapped[int] = mapped_column(Integer)
+    neutral_count: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(64))
+    headlines_json: Mapped[list] = mapped_column(JSON)
+
+    __table_args__ = (
+        UniqueConstraint("ts", "symbol", "source", name="uq_sentiment_ts_symbol_source"),
     )
 
 

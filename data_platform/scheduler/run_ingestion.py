@@ -18,12 +18,18 @@ from datetime import date, datetime, time as dtime, timezone
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
-from data_platform.groww_client import GrowwClient
+from data_platform.groww_client import GrowwAPIException, GrowwClient
 from data_platform.global_markets_client import GlobalMarketsClient
 from data_platform.features.pipeline import compute_feature_vector
 from data_platform.ingestors.market_data import ingest_recent_candles
 from data_platform.ingestors.option_chain import ingest_option_chain
 from data_platform.ingestors.global_markets import ingest_global_markets
+from data_platform.ingestors.sentiment import ingest_sentiment
+from data_platform.sentiment_client import (
+    FallbackSentimentClient,
+    MarketAuxSentimentClient,
+    NewsSentimentClient,
+)
 from data_platform.storage.db import get_session, init_db
 from data_platform.storage.models import IngestionRun
 
@@ -33,6 +39,10 @@ logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
 MARKET_OPEN = dtime(9, 15)
 MARKET_CLOSE = dtime(15, 30)
+
+
+class IngestionSkipped(Exception):
+    """Expected no-op, such as unavailable subscription data or no new tick."""
 
 
 def is_market_hours(now_ist: datetime | None = None) -> bool:
@@ -59,6 +69,9 @@ def _record_run(source: str, fn) -> None:
     try:
         fn()
         status, message = "SUCCESS", None
+    except IngestionSkipped as exc:
+        logger.info("Ingestion step skipped: %s (%s)", source, exc)
+        status, message = "SKIPPED", str(exc)[:500]
     except Exception as exc:  # noqa: BLE001 - we want to record *any* failure
         logger.exception("Ingestion step failed: %s", source)
         status, message = "FAILED", str(exc)[:500]
@@ -79,6 +92,20 @@ def run_once(force: bool = False) -> None:
     init_db()
     client = GrowwClient()
     global_client = GlobalMarketsClient()
+    rss_sentiment_client = NewsSentimentClient()
+    if settings.marketaux_api_token:
+        sentiment_client = FallbackSentimentClient(
+            MarketAuxSentimentClient(
+                api_token=settings.marketaux_api_token,
+                max_articles=settings.marketaux_max_articles,
+                domains=settings.marketaux_domains,
+            ),
+            rss_sentiment_client,
+        )
+        logger.info("MarketAux entity sentiment enabled with RSS/VADER fallback")
+    else:
+        sentiment_client = rss_sentiment_client
+        logger.warning("MARKETAUX_API_TOKEN is not configured; using RSS/VADER sentiment")
 
     # Global-market context (India VIX, US VIX, S&P 500 change) is the same
     # for every underlying symbol at a given timestamp, so it's fetched once
@@ -87,21 +114,66 @@ def run_once(force: bool = False) -> None:
     _record_run("global_markets", lambda: global_features.update(ingest_global_markets(global_client)))
 
     for symbol in settings.symbols:
-        _record_run(f"market_data:{symbol}", lambda s=symbol: ingest_recent_candles(client, s))
+        sentiment_features: dict = {}
+
+        def _do_sentiment(s=symbol):
+            nonlocal sentiment_features
+            snapshot = ingest_sentiment(
+                sentiment_client,
+                s,
+                reuse_within_minutes=(
+                    settings.sentiment_refresh_minutes if settings.marketaux_api_token else 0
+                ),
+            )
+            if snapshot is None:
+                raise IngestionSkipped("No recent sentiment articles were available.")
+            sentiment_features = snapshot
+
+        _record_run(f"sentiment:{symbol}", _do_sentiment)
+
+        market_updated = False
+
+        def _do_market_data(s=symbol):
+            nonlocal market_updated
+            if not is_market_hours():
+                raise IngestionSkipped("Market is closed; no new live candle is expected.")
+            inserted = ingest_recent_candles(client, s)
+            if inserted == 0:
+                raise IngestionSkipped("No new live candle was available during market hours.")
+            market_updated = True
+
+        _record_run(f"market_data:{symbol}", _do_market_data)
 
         option_features: dict = {}
 
         def _do_options(s=symbol):
             nonlocal option_features
-            expiry = _resolve_nearest_expiry(client, s)
+            try:
+                expiry = _resolve_nearest_expiry(client, s)
+            except GrowwAPIException as exc:
+                if "forbidden" in str(exc).lower():
+                    raise IngestionSkipped(
+                        "Options-chain API is not included in the current Groww subscription."
+                    ) from exc
+                raise
             if expiry:
                 option_features = ingest_option_chain(client, s, expiry)
+            else:
+                raise IngestionSkipped("No upcoming option expiry was available.")
 
         _record_run(f"option_chain:{symbol}", _do_options)
 
         def _do_features(s=symbol):
+            if not market_updated:
+                raise IngestionSkipped("No new candle arrived, so no new feature vector was created.")
             with get_session() as session:
-                compute_feature_vector(session, s, **option_features, **global_features)
+                compute_feature_vector(
+                    session,
+                    s,
+                    **option_features,
+                    **global_features,
+                    **sentiment_features,
+                )
 
         _record_run(f"feature_pipeline:{symbol}", _do_features)
 

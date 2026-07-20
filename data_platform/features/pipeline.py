@@ -46,6 +46,8 @@ def compute_feature_vector(
     india_vix: float | None = None,
     us_vix: float | None = None,
     sp500_change_pct: float | None = None,
+    news_sentiment: float | None = None,
+    news_volume: float | None = None,
 ) -> FeatureVector | None:
     """Builds and persists one FeatureVector row using only candles already
     in the store (i.e. ts <= now). Returns None if there's no candle data yet.
@@ -63,6 +65,16 @@ def compute_feature_vector(
     df["vwap"] = technical.vwap(df)
 
     last = df.iloc[-1]
+
+    existing = session.execute(
+        select(FeatureVector).where(
+            FeatureVector.ts == last["ts"],
+            FeatureVector.symbol == symbol,
+            FeatureVector.feature_version == settings.feature_version,
+        )
+    ).scalars().first()
+    if existing is not None:
+        return existing
 
     fv = FeatureVector(
         ts=last["ts"],
@@ -83,6 +95,8 @@ def compute_feature_vector(
         india_vix=india_vix,
         us_vix=us_vix,
         sp500_change_pct=sp500_change_pct,
+        news_sentiment=news_sentiment,
+        news_volume=news_volume,
         feature_version=settings.feature_version,
         ingested_at=datetime.now(timezone.utc),
     )
