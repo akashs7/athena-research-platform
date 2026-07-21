@@ -59,7 +59,7 @@ def _resolve_nearest_expiry(client: GrowwClient, symbol: str) -> str | None:
     return min(upcoming) if upcoming else (expiries[0] if expiries else None)
 
 
-def _record_run(source: str, fn) -> None:
+def _record_run(source: str, fn) -> tuple[str, str | None]:
     with get_session() as session:
         run = IngestionRun(source=source, started_at=datetime.now(timezone.utc), status="RUNNING")
         session.add(run)
@@ -82,6 +82,92 @@ def _record_run(source: str, fn) -> None:
         run.message = message
         run.finished_at = datetime.now(timezone.utc)
 
+    return status, message
+
+
+def _build_sentiment_client():
+    rss_sentiment_client = NewsSentimentClient()
+    if not settings.marketaux_api_token:
+        logger.warning("MARKETAUX_API_TOKEN is not configured; using RSS/VADER sentiment")
+        return rss_sentiment_client
+
+    logger.info("MarketAux entity sentiment enabled with RSS/VADER fallback")
+    return FallbackSentimentClient(
+        MarketAuxSentimentClient(
+            api_token=settings.marketaux_api_token,
+            max_articles=settings.marketaux_max_articles,
+            domains=settings.marketaux_domains,
+        ),
+        rss_sentiment_client,
+    )
+
+
+def run_source(source: str, symbol: str | None = None) -> tuple[str, str | None]:
+    """Run and record one independently ingestible source.
+
+    ``global_markets`` is shared. ``sentiment``, ``market_data``, and
+    ``option_chain`` require a configured symbol. Feature assembly is not an
+    independent source; it remains part of ``run_once`` so all inputs from the
+    same cycle can be attached together.
+    """
+    supported_sources = {"global_markets", "sentiment", "market_data", "option_chain"}
+    if source not in supported_sources:
+        raise ValueError(f"Unknown ingestion source: {source}")
+    if source != "global_markets" and symbol not in settings.symbols:
+        raise ValueError(f"Symbol must be one of: {', '.join(settings.symbols)}")
+
+    init_db()
+
+    if source == "global_markets":
+        global_client = GlobalMarketsClient()
+        return _record_run("global_markets", lambda: ingest_global_markets(global_client))
+
+    assert symbol is not None
+
+    if source == "sentiment":
+        sentiment_client = _build_sentiment_client()
+
+        def _do_sentiment():
+            snapshot = ingest_sentiment(
+                sentiment_client,
+                symbol,
+                reuse_within_minutes=(
+                    settings.sentiment_refresh_minutes if settings.marketaux_api_token else 0
+                ),
+            )
+            if snapshot is None:
+                raise IngestionSkipped("No recent sentiment articles were available.")
+
+        return _record_run(f"sentiment:{symbol}", _do_sentiment)
+
+    groww_client = GrowwClient()
+
+    if source == "market_data":
+        def _do_market_data():
+            if not is_market_hours():
+                raise IngestionSkipped("Market is closed; no new live candle is expected.")
+            inserted = ingest_recent_candles(groww_client, symbol)
+            if inserted == 0:
+                raise IngestionSkipped("No new live candle was available during market hours.")
+
+        return _record_run(f"market_data:{symbol}", _do_market_data)
+
+    def _do_options():
+        try:
+            expiry = _resolve_nearest_expiry(groww_client, symbol)
+        except GrowwAPIException as exc:
+            if "forbidden" in str(exc).lower():
+                raise IngestionSkipped(
+                    "Options-chain API is not included in the current Groww subscription."
+                ) from exc
+            raise
+        if expiry:
+            ingest_option_chain(groww_client, symbol, expiry)
+        else:
+            raise IngestionSkipped("No upcoming option expiry was available.")
+
+    return _record_run(f"option_chain:{symbol}", _do_options)
+
 
 def run_once(force: bool = False) -> None:
     """One ingestion + feature-computation cycle for all configured symbols."""
@@ -92,20 +178,7 @@ def run_once(force: bool = False) -> None:
     init_db()
     client = GrowwClient()
     global_client = GlobalMarketsClient()
-    rss_sentiment_client = NewsSentimentClient()
-    if settings.marketaux_api_token:
-        sentiment_client = FallbackSentimentClient(
-            MarketAuxSentimentClient(
-                api_token=settings.marketaux_api_token,
-                max_articles=settings.marketaux_max_articles,
-                domains=settings.marketaux_domains,
-            ),
-            rss_sentiment_client,
-        )
-        logger.info("MarketAux entity sentiment enabled with RSS/VADER fallback")
-    else:
-        sentiment_client = rss_sentiment_client
-        logger.warning("MARKETAUX_API_TOKEN is not configured; using RSS/VADER sentiment")
+    sentiment_client = _build_sentiment_client()
 
     # Global-market context (India VIX, US VIX, S&P 500 change) is the same
     # for every underlying symbol at a given timestamp, so it's fetched once

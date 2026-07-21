@@ -65,6 +65,10 @@ Every step above is wrapped by `_record_run()`, which writes an
 `feature_pipeline:{symbol}`)
 so a failure in one step (e.g. options forbidden) doesn't block the others
 and is independently visible in the dashboard's "Ingestion health" table.
+The same module exposes `run_source(source, symbol=None)` for dashboard-driven
+refreshes of independently ingestible external sources. Feature assembly is
+deliberately excluded from this API and stays in `run_once()` so its optional
+inputs remain aligned within one cycle.
 
 ### 1.2 Historical backfill (`scripts/backfill.py`)
 
@@ -355,8 +359,10 @@ in execution order:
 1. **Setup**: `init_db()`, warns if running in mock mode (no Groww creds).
 2. **Sidebar controls**: symbol selector (`settings.symbols`), candle lookback slider, feature-version caption.
 3. **Data load**: selected-symbol candles/features/options/sentiment and selected-symbol ingestion health (plus shared global markets).
-4. **Guided View**: market/freshness status, signal guide, current indicator readout including news sentiment, latest auditable headline snapshot, hypothesis/confidence/stance, and model detail.
-5. **Raw Data**: original charts, full latest feature metrics including sentiment score/volume, model controls, ingestion health, and option-chain table.
+4. **Guided View**: market status; separate UTC-correct candle and signal freshness; signal guide; current indicator readout including news sentiment; latest auditable article snapshot; hypothesis/confidence/stance; and model detail. Stale features subtract 45 percentage points from confidence while retaining a clearly labeled historical paper-trading bias when adjusted confidence remains sufficient.
+5. **Raw Data**: scroll-zoomable price chart, candle-derived technical history, full latest feature metrics including sentiment score/volume, full-cycle ingestion, model controls, and option-chain table.
+6. **Ingestion Health**: uniform controls for independently running global markets, sentiment, market data, or options; latest status counts; per-step summaries; durations; and the latest 100 detailed run records for the selected symbol.
+7. **Information**: current provider configuration plus primary source, fallback, stored output, scope, limitations, and lineage for every ingestor and the feature transformation.
 
 ---
 

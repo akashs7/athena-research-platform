@@ -7,20 +7,40 @@ attempt Groww once per symbol rather than retrying every chunk.
 from __future__ import annotations
 
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from datetime import datetime, timezone
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
 from data_platform.groww_client import GrowwAPIException
 from data_platform.ingestors import historical_backfill as hb
+from data_platform.storage.models import Base
 
 FIXED_TS = datetime(2020, 6, 1, 9, 15, tzinfo=timezone.utc)
 
 
 def test_backfill_symbol_falls_back_to_yfinance_when_groww_forbidden(monkeypatch):
     call_log = {"groww_calls": 0, "yf_calls": 0}
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+
+    @contextmanager
+    def isolated_session():
+        with Session(engine) as session:
+            try:
+                yield session
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+
+    monkeypatch.setattr(hb, "get_session", isolated_session)
 
     class FakeGrowwClient:
         def get_historical_candles(self, *args, **kwargs):

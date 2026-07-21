@@ -23,8 +23,12 @@ data-flow diagrams).
   `global_markets.py` (India VIX/US VIX/S&P 500 via yfinance).
 - Storage: SQLAlchemy models, SQLite by default (Postgres/TimescaleDB
   swap-in via `DATABASE_URL`).
-- Streamlit monitoring dashboard (`dashboard/app.py`).
-- Full pytest suite passing (35 tests as of 2026-07-20).
+- Streamlit monitoring dashboard (`dashboard/app.py`) with Guided View, Raw
+  Data, Ingestion Health, and Information tabs; full-cycle and selective
+  source triggers; separate UTC-correct candle/signal freshness; auditable
+  run history; and stale-data confidence penalties that preserve a labeled
+  paper-trading bias when conviction remains sufficient.
+- Full pytest suite passing (41 tests as of 2026-07-21).
 
 ### Phase 1 — Weighted signal model: 🚧 In progress
 - `research/indicators.py` (extensible registry), `research/signal_model.py`

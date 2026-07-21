@@ -11,7 +11,7 @@ can sanity-check it before any strategy/ML logic is layered on top.
 from __future__ import annotations
 
 import sys
-from datetime import datetime, time as dtime, timedelta
+from datetime import datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,8 @@ import streamlit as st
 from sqlalchemy import select
 
 from config.settings import settings
+from data_platform.features import technical
+from data_platform.scheduler.run_ingestion import run_once, run_source
 from data_platform.storage.db import get_session, init_db
 from data_platform.storage.models import Candle, FeatureVector, IngestionRun, OptionChainSnapshot, SentimentSnapshot
 from research.signal_model import SignalModel, SignalResult
@@ -53,11 +55,16 @@ def _freshness_label(last_ts: datetime | None, max_age_minutes: int = 10) -> tup
     if last_ts is None:
         return "Unavailable", "No data has been stored yet for this section.", False
 
-    now = datetime.now(last_ts.tzinfo)
-    age = now - last_ts
+    # SQLite drops timezone metadata even for DateTime(timezone=True). All
+    # ingestion timestamps are stored in UTC, so restore UTC before comparing
+    # them with the current time.
+    normalized_ts = last_ts.replace(tzinfo=timezone.utc) if last_ts.tzinfo is None else last_ts.astimezone(timezone.utc)
+    age = max(datetime.now(timezone.utc) - normalized_ts, timedelta(0))
     if age <= timedelta(minutes=max_age_minutes):
         return "Fresh", f"Updated {age.seconds // 60} minute(s) ago.", True
-    return "Stale", f"Latest timestamp is {last_ts} ({age.days}d {(age.seconds // 3600)}h old).", False
+    hours, remainder = divmod(int(age.total_seconds()), 3600)
+    minutes = remainder // 60
+    return "Stale", f"Latest timestamp is {normalized_ts} ({hours}h {minutes}m old).", False
 
 
 def _confidence_label(score: float, is_tuned: bool, n_indicators_used: int, is_fresh: bool) -> tuple[str, float]:
@@ -78,17 +85,18 @@ def _confidence_label(score: float, is_tuned: bool, n_indicators_used: int, is_f
 
 
 def _position_label(score: float, confidence: float, is_fresh: bool) -> str:
-    if not is_fresh:
-        return "No position: data is stale"
     if confidence < 0.45 or abs(score) < 0.2:
-        return "Wait / no-trade"
-    if score >= 0.5:
-        return "Paper-trading long bias"
-    if score <= -0.5:
-        return "Paper-trading short bias"
-    if score > 0:
-        return "Small long bias"
-    return "Small short bias"
+        stance = "Wait / no-trade"
+    elif score >= 0.5:
+        stance = "Paper-trading long bias"
+    elif score <= -0.5:
+        stance = "Paper-trading short bias"
+    elif score > 0:
+        stance = "Small long bias"
+    else:
+        stance = "Small short bias"
+
+    return f"{stance} · stale data" if not is_fresh else stance
 
 
 def _trend_summary(last: FeatureVector, signal: SignalResult) -> list[str]:
@@ -155,26 +163,28 @@ def _trend_summary(last: FeatureVector, signal: SignalResult) -> list[str]:
 
 
 def _hypothesis_text(score: float, confidence_label: str, is_fresh: bool) -> str:
-    if not is_fresh:
-        return (
-            "The latest stored market state is stale, so the platform should be treated as a historical snapshot rather than a live trading read. "
-            "Use the explanation below to understand the setup, but do not act on it until ingestion is healthy again."
-        )
-
     if score >= 0.5:
-        return (
+        hypothesis = (
             f"The current hypothesis is bullish over the next 1 to 2 hours. The model is leaning toward continuation or a rebound higher, "
             f"with {confidence_label.lower()} confidence based on the available indicators."
         )
-    if score <= -0.5:
-        return (
+    elif score <= -0.5:
+        hypothesis = (
             f"The current hypothesis is bearish over the next 1 to 2 hours. The model is leaning toward continuation lower or failed rallies, "
             f"with {confidence_label.lower()} confidence based on the available indicators."
         )
-    return (
-        f"The current hypothesis is mixed to neutral over the next 1 to 2 hours. Signals are not aligned strongly enough to justify a clear directional view, "
-        f"so patience is more appropriate than conviction right now."
-    )
+    else:
+        hypothesis = (
+            "The current hypothesis is mixed to neutral over the next 1 to 2 hours. Signals are not aligned strongly enough to justify a clear directional view, "
+            "so patience is more appropriate than conviction right now."
+        )
+
+    if not is_fresh:
+        hypothesis += (
+            " The source feature vector is stale, so Athena has reduced confidence by 45 percentage points. "
+            "Treat the stance as a historical paper-trading bias until ingestion refreshes it."
+        )
+    return hypothesis
 
 
 def _run_status_summary(recent_runs: list[IngestionRun]) -> tuple[str, list[str]]:
@@ -231,7 +241,16 @@ def _friendly_run_message(run: IngestionRun) -> str:
         return "No recent matching news items were available, so sentiment was omitted from the feature input."
     if run.status == "SUCCESS":
         return "Completed successfully."
-    return "This step failed. Open the raw data tab if you need the backend-level diagnostic details."
+    if run.status == "RUNNING":
+        return "This step is currently running."
+    return "This step failed. See the detailed run history below for the backend diagnostic message."
+
+
+def _run_duration(run: IngestionRun) -> str:
+    if run.finished_at is None:
+        return "In progress"
+    elapsed_seconds = max(0.0, (run.finished_at - run.started_at).total_seconds())
+    return f"{elapsed_seconds:.1f}s"
 
 st.title("Athena Research Platform — Live Monitoring")
 if settings.groww_api_key is None or settings.groww_totp_secret is None:
@@ -294,15 +313,17 @@ with get_session() as session:
         .limit(1)
     ).scalars().first()
 
-    recent_runs = session.execute(
+    health_runs = session.execute(
         select(IngestionRun)
         .where(
             (IngestionRun.source == "global_markets")
             | IngestionRun.source.like(f"%:{symbol}")
         )
         .order_by(IngestionRun.id.desc())
-        .limit(10)
+        .limit(100)
     ).scalars().all()
+
+recent_runs = health_runs[:10]
 
 with get_session() as model_session:
     model = SignalModel.load(model_session, symbol)
@@ -311,23 +332,28 @@ with get_session() as model_session:
 latest_feature = features[-1] if features else None
 latest_candle_ts = candles[-1].ts if candles else None
 latest_feature_ts = latest_feature.ts if latest_feature else None
-freshness_title, freshness_detail, is_fresh = _freshness_label(latest_feature_ts or latest_candle_ts)
+candle_freshness_title, candle_freshness_detail, candle_is_fresh = _freshness_label(latest_candle_ts)
+freshness_title, freshness_detail, is_fresh = _freshness_label(latest_feature_ts)
 run_summary, run_failures = _run_status_summary(recent_runs)
 market_status, market_status_detail, market_is_open = _market_status()
 
-guided_tab, data_tab = st.tabs(["Guided View", "Raw Data"])
+guided_tab, data_tab, health_tab, info_tab = st.tabs(
+    ["Guided View", "Raw Data", "Ingestion Health", "Information"]
+)
 
 with guided_tab:
     st.subheader(f"{symbol} — What the platform thinks")
 
-    status_cols = st.columns(4)
+    status_cols = st.columns(5)
     with status_cols[0]:
         st.metric("Market session", market_status)
     with status_cols[1]:
-        st.metric("Data freshness", freshness_title)
+        st.metric("Candle freshness", candle_freshness_title)
     with status_cols[2]:
-        st.metric("Signal status", "Ready" if signal_result is not None else "Unavailable")
+        st.metric("Signal freshness", freshness_title)
     with status_cols[3]:
+        st.metric("Signal status", "Ready" if signal_result is not None else "Unavailable")
+    with status_cols[4]:
         st.metric("Model mode", "Tuned" if model.is_tuned else "Fallback")
 
     if market_is_open:
@@ -336,10 +362,21 @@ with guided_tab:
         st.info(market_status_detail)
     st.caption("Market status is schedule-based and does not yet account for NSE exchange holidays.")
 
-    if is_fresh:
-        st.success(freshness_detail)
+    if candle_is_fresh:
+        st.success(f"Market candles: {candle_freshness_detail}")
     else:
-        st.warning(freshness_detail)
+        st.warning(f"Market candles: {candle_freshness_detail}")
+
+    if is_fresh:
+        st.success(f"Signal features: {freshness_detail}")
+    else:
+        st.warning(f"Signal features: {freshness_detail}")
+
+    if market_is_open and (not candle_is_fresh or not is_fresh):
+        st.caption(
+            "No continuous local ingestion scheduler is currently updating this dashboard. "
+            "Run ingestion manually from Raw Data or start the scheduler loop for recurring updates."
+        )
 
     if run_summary:
         if run_failures:
@@ -470,6 +507,29 @@ with guided_tab:
                 )
 
 with data_tab:
+    st.subheader("Ingestion controls")
+    st.caption(
+        "Run one ingestion cycle for all configured symbols. Outside market hours, "
+        "market data and feature creation may be skipped while other available sources are refreshed."
+    )
+    if ingestion_message := st.session_state.pop("ingestion_message", None):
+        st.success(ingestion_message)
+    if st.button(
+        "Run ingestion now",
+        type="primary",
+        help="Runs one forced ingestion cycle for all configured symbols, then refreshes this dashboard.",
+    ):
+        try:
+            with st.spinner("Running ingestion cycle…"):
+                run_once(force=True)
+            st.session_state["ingestion_message"] = (
+                "Ingestion cycle finished. Open the Ingestion Health tab to review each step's result."
+            )
+            st.rerun()
+        except Exception as exc:  # noqa: BLE001 - surface startup-level failures gracefully
+            st.error(f"Ingestion could not be started: {exc}")
+
+    st.divider()
     col1, col2 = st.columns([2, 1])
 
     with col1:
@@ -482,21 +542,31 @@ with data_tab:
                 data=[go.Candlestick(x=df["ts"], open=df["open"], high=df["high"], low=df["low"], close=df["close"])]
             )
             fig.update_layout(height=420, margin=dict(l=10, r=10, t=30, b=10), xaxis_rangeslider_visible=False)
-            st.plotly_chart(fig, width="stretch")
+            st.plotly_chart(
+                fig,
+                width="stretch",
+                config={"scrollZoom": True, "displaylogo": False},
+            )
         else:
             st.info("No candle data yet. Run the ingestion pipeline (see sidebar).")
 
-        if features:
+        if len(candles) >= 2:
             fdf = pd.DataFrame(
-                [
-                    {"ts": f.ts, "EMA20": f.ema20, "EMA50": f.ema50, "RSI": f.rsi, "MACD": f.macd, "MACD signal": f.macd_signal}
-                    for f in features
-                ]
+                [{"ts": c.ts, "close": c.close} for c in candles]
             ).set_index("ts")
+            fdf["EMA20"] = technical.ema(fdf["close"], 20)
+            fdf["EMA50"] = technical.ema(fdf["close"], 50)
+            fdf["RSI"] = technical.rsi(fdf["close"], 14)
+            macd_df = technical.macd(fdf["close"])
+            fdf["MACD"] = macd_df["macd"].to_numpy()
+            fdf["MACD signal"] = macd_df["signal"].to_numpy()
             st.subheader("Technical indicators")
+            st.caption("Calculated from the candle history currently shown in the price chart.")
             st.line_chart(fdf[["EMA20", "EMA50"]])
             st.line_chart(fdf[["RSI"]])
             st.line_chart(fdf[["MACD", "MACD signal"]])
+        else:
+            st.info("At least two candles are required to draw technical-indicator history.")
 
     with col2:
         st.subheader("Latest feature vector")
@@ -543,23 +613,6 @@ with data_tab:
             except InsufficientDataError as e:
                 st.warning(str(e))
 
-        st.subheader("Ingestion health")
-        if recent_runs:
-            rdf = pd.DataFrame(
-                [
-                    {
-                        "source": _friendly_source_name(r.source),
-                        "status": r.status,
-                        "started_at": r.started_at,
-                        "summary": _friendly_run_message(r),
-                    }
-                    for r in recent_runs
-                ]
-            )
-            st.dataframe(rdf, width="stretch", hide_index=True)
-        else:
-            st.info("No ingestion runs recorded yet.")
-
     st.divider()
     st.subheader("Option chain snapshot (nearest expiry)")
     if option_rows:
@@ -570,3 +623,212 @@ with data_tab:
         st.dataframe(pivot, width="stretch")
     else:
         st.info("No option chain data yet.")
+
+with health_tab:
+    st.subheader(f"{symbol} — Ingestion health")
+    st.caption(
+        "The latest result for every pipeline step is summarized first. The history table retains "
+        "the most recent 100 records for the selected symbol, plus the shared global-markets step."
+    )
+
+    st.markdown("#### Run a specific source")
+    st.caption(
+        f"Global markets is shared by all symbols. The other controls run only for {symbol}. "
+        "Feature-vector assembly remains part of the full ingestion cycle in Raw Data so its inputs stay aligned."
+    )
+
+    if source_result := st.session_state.pop("source_ingestion_result", None):
+        source_label, source_status, source_message = source_result
+        result_text = f"{source_label}: {source_message or 'Completed successfully.'}"
+        if source_status == "SUCCESS":
+            st.success(result_text)
+        elif source_status == "SKIPPED":
+            st.warning(result_text)
+        else:
+            st.error(result_text)
+
+    source_controls = [
+        ("Global markets", "global_markets", None, "India VIX, US VIX, and S&P 500 context"),
+        ("News sentiment", "sentiment", symbol, f"Market news sentiment for {symbol}"),
+        ("Market data", "market_data", symbol, f"Latest one-minute candle for {symbol}"),
+        ("Options chain", "option_chain", symbol, f"Options snapshot and aggregates for {symbol}"),
+    ]
+    for column, (label, source_name, source_symbol, description) in zip(
+        st.columns(len(source_controls)), source_controls
+    ):
+        with column:
+            st.markdown(f"**{label}**")
+            st.caption(description)
+            if st.button(
+                "Run now",
+                key=f"run_source_{source_name}",
+                help=f"Run only the {label.lower()} ingestor.",
+                width="stretch",
+            ):
+                try:
+                    with st.spinner(f"Running {label.lower()} ingestion…"):
+                        source_status, source_message = run_source(source_name, source_symbol)
+                    st.session_state["source_ingestion_result"] = (
+                        label,
+                        source_status,
+                        source_message,
+                    )
+                    st.rerun()
+                except Exception as exc:  # noqa: BLE001 - surface startup-level failures gracefully
+                    st.error(f"{label} ingestion could not be started: {exc}")
+
+    st.divider()
+
+    if not health_runs:
+        st.info("No ingestion runs have been recorded yet. Start a cycle from the Raw Data tab.")
+    else:
+        latest_by_source: dict[str, IngestionRun] = {}
+        for run in health_runs:
+            latest_by_source.setdefault(run.source, run)
+
+        latest_runs = list(latest_by_source.values())
+        status_counts = {
+            status: sum(run.status == status for run in latest_runs)
+            for status in ("SUCCESS", "SKIPPED", "FAILED", "RUNNING")
+        }
+        metric_cols = st.columns(4)
+        metric_cols[0].metric("Healthy", status_counts["SUCCESS"])
+        metric_cols[1].metric("Skipped", status_counts["SKIPPED"])
+        metric_cols[2].metric("Failed", status_counts["FAILED"])
+        metric_cols[3].metric("Running", status_counts["RUNNING"])
+
+        if status_counts["FAILED"]:
+            st.error("One or more latest ingestion steps failed. Review their summaries and diagnostic messages below.")
+        elif status_counts["RUNNING"]:
+            st.info("An ingestion cycle is currently running.")
+        elif status_counts["SKIPPED"]:
+            st.warning("The latest cycle completed with expected skips. Review the summaries to see why.")
+        else:
+            st.success("All latest ingestion steps completed successfully.")
+
+        st.markdown("#### Latest result by pipeline step")
+        latest_df = pd.DataFrame(
+            [
+                {
+                    "step": _friendly_source_name(run.source),
+                    "status": run.status,
+                    "started_at": run.started_at,
+                    "finished_at": run.finished_at,
+                    "duration": _run_duration(run),
+                    "summary": _friendly_run_message(run),
+                }
+                for run in latest_runs
+            ]
+        )
+        st.dataframe(latest_df, width="stretch", hide_index=True)
+
+        st.markdown("#### Detailed run history")
+        history_df = pd.DataFrame(
+            [
+                {
+                    "run_id": run.id,
+                    "step": _friendly_source_name(run.source),
+                    "status": run.status,
+                    "started_at": run.started_at,
+                    "finished_at": run.finished_at,
+                    "duration": _run_duration(run),
+                    "diagnostic": run.message or "—",
+                }
+                for run in health_runs
+            ]
+        )
+        st.dataframe(history_df, width="stretch", hide_index=True)
+
+with info_tab:
+    st.subheader("Ingestion sources and data lineage")
+    st.caption(
+        "This reference shows where every input originates, what Athena stores, and which fallback is used when the primary source is unavailable."
+    )
+
+    config_cols = st.columns(4)
+    config_cols[0].metric("Groww credentials", "Configured" if settings.groww_api_key else "Mock mode")
+    config_cols[1].metric(
+        "MarketAux sentiment",
+        "Configured" if settings.marketaux_api_token else "RSS fallback",
+    )
+    config_cols[2].metric("Tracked symbols", len(settings.symbols))
+    config_cols[3].metric("Feature version", settings.feature_version)
+
+    source_df = pd.DataFrame(
+        [
+            {
+                "ingestor": "Market data",
+                "primary source": "Groww historical-candles API",
+                "fallback": "Groww Feed live index value",
+                "stored output": "One-minute OHLCV candles",
+                "scope": "Per symbol",
+            },
+            {
+                "ingestor": "Historical backfill",
+                "primary source": "Groww historical-candles API",
+                "fallback": "Yahoo Finance index history",
+                "stored output": "Historical OHLCV candles",
+                "scope": "Per symbol",
+            },
+            {
+                "ingestor": "Global markets",
+                "primary source": "Yahoo Finance (^INDIAVIX, ^VIX, ^GSPC)",
+                "fallback": "Simulated snapshot if Yahoo Finance is unavailable",
+                "stored output": "India VIX, US VIX, S&P 500 change",
+                "scope": "Shared",
+            },
+            {
+                "ingestor": "News sentiment",
+                "primary source": "MarketAux entity sentiment",
+                "fallback": "Google News RSS titles scored with VADER",
+                "stored output": "Aggregate score, article counts, evidence",
+                "scope": "Per symbol",
+            },
+            {
+                "ingestor": "Options chain",
+                "primary source": "Groww options-chain API",
+                "fallback": "None",
+                "stored output": "Per-strike chain plus PCR, max pain, ATM IV, OI change",
+                "scope": "Per symbol",
+            },
+            {
+                "ingestor": "Feature pipeline",
+                "primary source": "Athena persisted candles and latest cycle inputs",
+                "fallback": "Missing optional inputs remain null",
+                "stored output": "Versioned feature vector",
+                "scope": "Per symbol",
+            },
+        ]
+    )
+    st.dataframe(source_df, width="stretch", hide_index=True)
+
+    with st.expander("Market data and historical backfill"):
+        st.write(
+            "Live candle ingestion first requests Groww historical candles. The current Groww plan blocks that REST endpoint, "
+            "so live cycles use a single Groww Feed index value as a synthetic OHLC candle with zero volume. Bulk backfills "
+            "instead use Yahoo Finance because the Feed cannot provide historical windows."
+        )
+
+    with st.expander("Global-market context"):
+        st.write(
+            "Yahoo Finance supplies India VIX (`^INDIAVIX`), US VIX (`^VIX`), and the S&P 500 (`^GSPC`). "
+            "The S&P 500 value is converted to a session percentage change. This snapshot is shared by all tracked symbols."
+        )
+
+    with st.expander("News sentiment"):
+        st.write(
+            "MarketAux is preferred because it provides pre-calculated entity-level sentiment and relevance. Athena combines "
+            "those values using entity relevance and recency. If MarketAux is unavailable, Google News RSS titles are scored "
+            "locally with VADER. MarketAux snapshots are reused briefly to remain within the API quota."
+        )
+
+    with st.expander("Options-chain availability"):
+        st.write(
+            "Options currently come only from Groww. The configured subscription does not include this endpoint, so options "
+            "ingestion is expected to show `SKIPPED` until the plan is upgraded or another provider is integrated."
+        )
+
+    st.info(
+        "The Feature pipeline is a transformation rather than an external ingestor. It combines stored candles with the "
+        "global, sentiment, and options values collected during the same full ingestion cycle."
+    )

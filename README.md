@@ -60,7 +60,9 @@ flowchart LR
   `DATABASE_URL`.
 * **`data_platform/scheduler/run_ingestion.py`** — the entrypoint invoked
   once per cycle (every 1 min during market hours) by a scheduler.
-* **`dashboard/app.py`** — Streamlit monitoring dashboard.
+* **`dashboard/app.py`** — Streamlit monitoring dashboard with guided,
+  raw-data, ingestion-health, and source-lineage views. Supports full-cycle
+  ingestion, independently triggered external sources, and model retraining.
 * **`research/`** — the weighted signal model: `indicators.py` is an
   extensible registry of technical/options/global-market indicators,
   `signal_model.py` combines them into one bounded composite score using

@@ -26,7 +26,11 @@ def ingest_global_markets(client: GlobalMarketsClient) -> dict:
         for indicator, value in snapshot.items():
             if value is None:
                 continue
-            session.add(GlobalMarketSnapshot(ts=now, indicator=indicator, value=value))
+            existing = session.query(GlobalMarketSnapshot).filter_by(ts=now, indicator=indicator).one_or_none()
+            if existing is None:
+                session.add(GlobalMarketSnapshot(ts=now, indicator=indicator, value=value))
+            else:
+                existing.value = value
 
     logger.info("Global markets: wrote snapshot %s", snapshot)
     return snapshot
