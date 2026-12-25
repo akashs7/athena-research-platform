@@ -1,0 +1,7 @@
+FROM python:3.12-slim
+WORKDIR /app
+RUN pip install --disable-pip-version-check --no-cache-dir -q growwapi==1.5.0 pyotp "SQLAlchemy>=2,<3" "pydantic-settings>=2,<3" "psycopg2-binary>=2.9,<3" tzdata
+COPY . .
+RUN touch scripts/__init__.py config/__init__.py data_platform/__init__.py && chmod -R a+rX /app && python -B -c "import scripts.recorder_service"
+ENV PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT ["python","-u","-m","scripts.recorder_service"]

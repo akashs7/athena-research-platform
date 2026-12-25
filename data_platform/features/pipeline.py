@@ -56,16 +56,7 @@ def compute_feature_vector(
     if df.empty:
         return None
 
-    df["ema20"] = technical.ema(df["close"], 20)
-    df["ema50"] = technical.ema(df["close"], 50)
-    df["rsi"] = technical.rsi(df["close"], 14)
-    macd_df = technical.macd(df["close"])
-    df["atr"] = technical.atr(df)
-    df["adx"] = technical.adx(df)
-    df["vwap"] = technical.vwap(df)
-
     last = df.iloc[-1]
-
     existing = session.execute(
         select(FeatureVector).where(
             FeatureVector.ts == last["ts"],
@@ -76,7 +67,42 @@ def compute_feature_vector(
     if existing is not None:
         return existing
 
-    fv = FeatureVector(
+    fv = technical_vector(
+        df, symbol, datetime.now(timezone.utc),
+        pcr=pcr,
+        oi_change=oi_change,
+        max_pain=max_pain,
+        atm_iv=atm_iv,
+        india_vix=india_vix,
+        us_vix=us_vix,
+        sp500_change_pct=sp500_change_pct,
+        news_sentiment=news_sentiment,
+        news_volume=news_volume,
+    )
+    session.add(fv)
+    return fv
+
+
+def _safe_float(value) -> float | None:
+    if value is None or pd.isna(value):
+        return None
+    return float(value)
+
+
+def technical_vector(df, symbol, observed_at, **context):
+    """Compute a transient vector from chronological bars supplied by the caller."""
+    df = df.copy()
+    df["ema20"] = technical.ema(df["close"], 20)
+    df["ema50"] = technical.ema(df["close"], 50)
+    df["rsi"] = technical.rsi(df["close"], 14)
+    macd_df = technical.macd(df["close"])
+    df["atr"] = technical.atr(df)
+    df["adx"] = technical.adx(df)
+    df["vwap"] = technical.vwap(df)
+
+    last = df.iloc[-1]
+
+    return FeatureVector(
         ts=last["ts"],
         symbol=symbol,
         price=float(last["close"]),
@@ -88,23 +114,7 @@ def compute_feature_vector(
         macd_signal=_safe_float(macd_df["signal"].iloc[-1]),
         atr=_safe_float(last["atr"]),
         adx=_safe_float(last["adx"]),
-        pcr=pcr,
-        oi_change=oi_change,
-        max_pain=max_pain,
-        atm_iv=atm_iv,
-        india_vix=india_vix,
-        us_vix=us_vix,
-        sp500_change_pct=sp500_change_pct,
-        news_sentiment=news_sentiment,
-        news_volume=news_volume,
         feature_version=settings.feature_version,
-        ingested_at=datetime.now(timezone.utc),
+        ingested_at=observed_at,
+        **context,
     )
-    session.add(fv)
-    return fv
-
-
-def _safe_float(value) -> float | None:
-    if value is None or pd.isna(value):
-        return None
-    return float(value)

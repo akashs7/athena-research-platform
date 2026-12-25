@@ -316,3 +316,51 @@ class GrowwClient:
             }
         self._mock_prev_oi[symbol] = total_oi
         return {"underlying_ltp": underlying_ltp, "strikes": strikes}
+
+def nifty_depth_stream(client, start, end, retained=()):
+    """Read-only GrowwFeed sampler. Keep prior strikes subscribed across ATM moves."""
+    if client.mock_mode:
+        raise RuntimeError("Live recording requires Groww credentials")
+    client._ensure_session()
+    frame = client._api.get_all_instruments()
+    day = start.astimezone(IST).date().isoformat()
+    contracts = {}
+    for r in frame[(frame.underlying_symbol == "NIFTY") & (frame.exchange == "NSE")
+                   & frame.instrument_type.isin(["CE", "PE"])].itertuples():
+        expiry = str(r.expiry_date)[:10]
+        if expiry >= day:
+            contracts[r.trading_symbol] = dict(
+                symbol=r.trading_symbol, source="groww", token=str(int(r.exchange_token)),
+                side=r.instrument_type, expiry=expiry, strike=float(r.strike_price),
+                lot=int(r.lot_size), tick=float(r.tick_size))
+    if not contracts or not set(retained).issubset(contracts):
+        raise ValueError("Missing NIFTY contract metadata")
+    expiry = min(c["expiry"] for c in contracts.values())
+    front = [c for c in contracts.values() if c["expiry"] == expiry]
+    strikes = sorted({c["strike"] for c in front})
+    feed = client._ensure_feed()
+    index = [dict(exchange="NSE", segment="CASH", exchange_token="NIFTY")]
+    active = {}
+    feed.subscribe_index_value(index)
+    try:
+        while start <= datetime.now(timezone.utc) < end:
+            spot = feed.get_index_value().get("NSE", {}).get("CASH", {}).get("NIFTY") or {}
+            wanted = set(retained)
+            now = datetime.now(timezone.utc)
+            if spot.get("value") and 0 <= now.timestamp() - int(spot.get("tsInMillis", 0))/1000 <= 10:
+                near = sorted(strikes, key=lambda k: abs(k - float(spot["value"])))[:3]
+                wanted.update(c["symbol"] for c in front if c["strike"] in near)
+            new = {s: dict(exchange="NSE", segment="FNO", exchange_token=contracts[s]["token"])
+                   for s in sorted(wanted - active.keys())}
+            if new:
+                feed.subscribe_market_depth(list(new.values()))
+                active.update(new)
+            depth = feed.get_market_depth().get("NSE", {}).get("FNO", {}) if active else {}
+            seen = datetime.now(timezone.utc)
+            if seen < end:
+                yield seen, spot, [(contracts[s], depth.get(i["exchange_token"])) for s, i in active.items()]
+            time.sleep(3)
+    finally:
+        if active:
+            feed.unsubscribe_market_depth(list(active.values()))
+        feed.unsubscribe_index_value(index)

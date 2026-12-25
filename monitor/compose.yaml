@@ -1,0 +1,25 @@
+name: athena-monitor
+services:
+  web:
+    build: ./src
+    restart: unless-stopped
+    read_only: true
+    user: "${UID_HOST}:${GID_HOST}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:3100:3100"
+      - "${TAIL_IP}:3100:3100"
+    volumes:
+      - ./password:/password:ro
+      - ./heartbeat:/heartbeat:ro
+      - ../recorder/src/config/sessions.json:/sessions.json:ro
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:3100/api/session',timeout=10)"]
+      interval: 30s
+      timeout: 12s
+      start_period: 5s
+networks:
+  default:
+    external: true
+    name: athena-pg_default

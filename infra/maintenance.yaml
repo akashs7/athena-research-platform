@@ -1,0 +1,36 @@
+name: athena-maintenance
+services:
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mkdir -p /etc/crontabs
+        echo "30 16 * * * /bin/sh /backup.sh >>/proc/1/fd/1 2>&1" > /etc/crontabs/root
+        exec crond -f -l 6 -c /etc/crontabs
+    environment:
+      TZ: UTC
+    volumes:
+      - ./infra/backup.sh:/backup.sh:ro
+      - ../backups:/backups
+      - ../app.secret:/run/secrets/app:ro
+  migrate:
+    image: python:3.12-slim
+    profiles: [tools]
+    working_dir: /app
+    volumes:
+      - .:/app:ro
+      - ../app.secret:/run/secrets/app:ro
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        pip install --disable-pip-version-check --no-cache-dir -q 'SQLAlchemy>=2,<3' 'pydantic-settings>=2,<3' 'alembic>=1.13,<2' 'psycopg2-binary>=2.9,<3'
+        python -m infra.verify_postgres
+networks:
+  default:
+    external: true
+    name: athena-pg_default

@@ -1,0 +1,119 @@
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from config.settings import settings
+from data_platform.storage.models import Base, InstrumentVersion, ModelWeightSnapshot, QuoteSample
+from research.replay import MINUTE, quality, replay, session_bounds, store, store_index
+from research.signal_model import SignalModel
+
+DAY = "2026-12-28"
+CAL = {DAY: ["09:15", "15:30"]}
+START, END = session_bounds(DAY, CAL)
+
+
+@pytest.fixture
+def db():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+
+
+def sample(db, minute, side="CE", simulated=True, tick=.05):
+    at = START + minute * MINUTE + timedelta(seconds=57)
+    ts = int(at.timestamp()*1000)
+    terms = dict(symbol="NIFTY"+side, token=side, source="fixture", side=side,
+                 expiry="2026-12-29", strike=25000, lot=65, tick=tick)
+    book = dict(tsInMillis=str(ts), buyBook={"1": dict(price=90, qty=65)},
+                sellBook={"1": dict(price=91, qty=130)})
+    store(db, terms, at, book, simulated=simulated)
+    store_index(db, "fixture", at, dict(tsInMillis=ts, value=25000+minute), simulated=simulated)
+
+
+def test_replay_full_session_and_gap(db):
+    for minute in range(375):
+        sample(db, minute)
+        if minute != 110:
+            sample(db, minute, "PE")
+    db.commit()
+    def run():
+        return list(replay(db, DAY, CAL, "fixture", simulated=True))
+    first = run()
+    assert len(first) == 375
+    assert first[109]["score"] is not None
+    assert not first[110]["pairs"] and first[110]["score"] is None
+    assert not any(r["eligible"] for r in first)
+    sample(db, 376)
+    assert first == run()
+    assert not any(r["pairs"] for r in replay(db, DAY, CAL, "fixture"))
+
+
+def test_idempotence_and_versions(db):
+    sample(db, 1)
+    sample(db, 1)
+    sample(db, 2, tick=.1)
+    assert db.query(QuoteSample).count() == db.query(InstrumentVersion).count() == 2
+    with pytest.raises(KeyError):
+        session_bounds("2026-12-25", CAL)
+
+
+@pytest.mark.parametrize("delay,bid,expected", [(15, 1, "stale"), (-1, 1, "future"),
+                                                (0, 3, "crossed"), (0, 0, "invalid")])
+def test_quality(delay, bid, expected):
+    q = SimpleNamespace(event_at=START-timedelta(seconds=delay), observed_at=START,
+                        bid=bid, ask=2, bid_size=65, ask_size=65)
+    assert quality(q, START) == expected
+
+
+def test_model_cutoff(db):
+    db.add(ModelWeightSnapshot(symbol="NIFTY", created_at=END, bias=1, weights_json={},
+                               feature_version=settings.feature_version, horizon_minutes=90,
+                               train_score=0, n_samples=50))
+    db.commit()
+    assert SignalModel.load(db, "NIFTY", as_of=START).snapshot_id is None
+    assert SignalModel.load(db, "NIFTY", as_of=END).snapshot_id is not None
+
+
+def test_recorder_keeps_prior_strikes_and_cleans_up(monkeypatch):
+    from unittest.mock import Mock
+    from datetime import datetime, timezone
+    import pandas as pd
+    from data_platform import groww_client as broker
+
+    client = Mock(mock_mode=False)
+    feed = client._ensure_feed.return_value
+    now = datetime.now(timezone.utc)
+    client._api.get_all_instruments.return_value = pd.DataFrame([
+        dict(underlying_symbol="NIFTY", exchange="NSE", instrument_type=side,
+             trading_symbol=f"NIFTY{k}{side}", expiry_date="2099-12-31",
+             exchange_token=2*k+i, strike_price=k, lot_size=65, tick_size=.05)
+        for k in range(25000, 25300, 50) for i, side in enumerate(("CE", "PE"))
+    ])
+    feed.get_index_value.side_effect = [
+        {"NSE": {"CASH": {"NIFTY": {"value": v, "tsInMillis": now.timestamp()*1000}}}}
+        for v in (25000, 25250)
+    ]
+    feed.get_market_depth.return_value = {}
+    monkeypatch.setattr(broker.time, "sleep", lambda _: None)
+    stream = broker.nifty_depth_stream(client, now-MINUTE, now+MINUTE)
+    assert len(next(stream)[2]) == 6
+    assert len(next(stream)[2]) == 12
+    stream.close()
+    feed.unsubscribe_market_depth.assert_called_once()
+    feed.unsubscribe_index_value.assert_called_once()
+
+
+def test_live_path_rejects_gap_and_future_change(db):
+    # Synthetic records in an isolated database exercise the real-mode branch.
+    for minute in range(51):
+        sample(db, minute, simulated=False)
+        if minute != 50:
+            sample(db, minute, "PE", simulated=False)
+    before = list(replay(db, DAY, CAL, "fixture"))
+    assert before[49]["eligible"] and not before[50]["eligible"]
+    sample(db, 51, simulated=False)
+    assert before[:51] == list(replay(db, DAY, CAL, "fixture"))[:51]

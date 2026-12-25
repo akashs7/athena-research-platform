@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -56,7 +56,7 @@ class SignalModel:
         self.trained_at = trained_at
 
     @classmethod
-    def load(cls, session: Session, symbol: str) -> "SignalModel":
+    def load(cls, session: Session, symbol: str, *, as_of: datetime | None = None) -> "SignalModel":
         """Loads the most recently trained snapshot for `symbol`. Falls back
         to an untrained equal-weight model if none exists yet, so the
         pipeline is sanity-checkable before enough live data has accumulated
@@ -67,9 +67,13 @@ class SignalModel:
                 ModelWeightSnapshot.symbol == symbol,
                 ModelWeightSnapshot.feature_version == settings.feature_version,
             )
-            .order_by(ModelWeightSnapshot.created_at.desc())
+            .order_by(ModelWeightSnapshot.created_at.desc(), ModelWeightSnapshot.id.desc())
             .limit(1)
         )
+        if as_of is not None:
+            if as_of.tzinfo is None:
+                raise ValueError("as_of must be timezone-aware")
+            stmt = stmt.where(ModelWeightSnapshot.created_at <= as_of.astimezone(timezone.utc))
         snap = session.execute(stmt).scalars().first()
         if snap is None:
             return cls._default(symbol)

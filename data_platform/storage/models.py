@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, DateTime, Float, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -166,3 +166,43 @@ class IngestionRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="RUNNING")
     message: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
+class InstrumentVersion(Base):
+    """Immutable contract terms; exchange tokens can be reused after expiry."""
+    __tablename__ = "instrument_versions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    symbol: Mapped[str] = mapped_column(String(64))
+    token: Mapped[str] = mapped_column(String(32))
+    expiry: Mapped[str] = mapped_column(String(10))
+    strike: Mapped[float]
+    side: Mapped[str] = mapped_column(String(2))
+    lot: Mapped[int]
+    tick: Mapped[float]
+    __table_args__ = (UniqueConstraint("source", "symbol", "token", "expiry", "strike",
+                                       "side", "lot", "tick"),)
+
+
+class QuoteSample(Base):
+    __tablename__ = "quote_samples"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument_versions.id"))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    simulated: Mapped[bool]
+    bid: Mapped[float | None]
+    ask: Mapped[float | None]
+    bid_size: Mapped[int | None]
+    ask_size: Mapped[int | None]
+    __table_args__ = (UniqueConstraint("instrument_id", "observed_at", "simulated"),)
+
+class IndexSample(Base):
+    """Observed index ticks, not exchange OHLC bars."""
+    __tablename__ = "index_samples"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    event_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    price: Mapped[float]
+    simulated: Mapped[bool]
+    __table_args__ = (UniqueConstraint("source", "observed_at", "simulated"),)

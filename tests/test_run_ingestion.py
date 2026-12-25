@@ -42,7 +42,10 @@ def test_run_source_routes_global_markets(monkeypatch):
     assert calls == [client]
 
 
-def test_run_source_routes_symbol_sentiment(monkeypatch):
+@pytest.mark.parametrize("token,minutes", [(None, 0), ("test-token", 10)])
+def test_run_source_routes_symbol_sentiment(monkeypatch, token, minutes):
+    monkeypatch.setattr(runner.settings, "marketaux_api_token", token)
+    monkeypatch.setattr(runner.settings, "sentiment_refresh_minutes", 10)
     calls = []
     client = object()
     monkeypatch.setattr(runner, "init_db", lambda: None)
@@ -56,7 +59,33 @@ def test_run_source_routes_symbol_sentiment(monkeypatch):
     monkeypatch.setattr(runner, "ingest_sentiment", fake_ingest)
 
     assert runner.run_source("sentiment", "NIFTY") == ("SUCCESS", None)
-    assert calls == [(client, "NIFTY", runner.settings.sentiment_refresh_minutes)]
+    assert calls == [(client, "NIFTY", minutes)]
+
+
+def test_offline_nifty_cycle(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from data_platform.storage import db
+    from data_platform.storage.models import Candle, FeatureVector, IngestionRun, OptionChainSnapshot
+
+    engine = create_engine("sqlite://")
+    monkeypatch.setattr(db, "engine", engine)
+    monkeypatch.setattr(db, "SessionLocal", sessionmaker(bind=engine, expire_on_commit=False))
+    monkeypatch.setattr(runner.settings, "ingestion_symbols", "NIFTY")
+    monkeypatch.setattr(runner.settings, "groww_api_key", None)
+    monkeypatch.setattr(runner, "is_market_hours", lambda: True)
+    monkeypatch.setattr(runner, "_build_sentiment_client", lambda: None)
+    monkeypatch.setattr(runner, "ingest_sentiment", lambda *a, **kw: {})
+    monkeypatch.setattr(runner.GlobalMarketsClient, "get_snapshot",
+                        runner.GlobalMarketsClient._mock_snapshot)
+    runner.run_once()
+    with db.get_session() as session:
+        runs = session.query(IngestionRun).all()
+        assert len(runs) == 5
+        assert all(r.status == "SUCCESS" for r in runs), [(r.source, r.status) for r in runs]
+        assert session.query(Candle).count() > 0
+        assert session.query(OptionChainSnapshot).count() > 0
+        assert session.query(FeatureVector).one().symbol == "NIFTY"
 
 
 def test_run_source_routes_market_data(monkeypatch):

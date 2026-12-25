@@ -1,0 +1,59 @@
+﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Athena · Market monitor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#152c36;font:15px system-ui;font-variant-numeric:tabular-nums}
+header{background:#102e38;color:white}main,nav{width:min(1180px,93%);margin:auto}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{height:72px}strong{font-size:22px;letter-spacing:2px}strong span{color:#61dabd}h1{font-size:clamp(25px,4vw,34px);letter-spacing:-1px;margin:0}h2{font-size:17px;margin:0}small,label,footer{color:#57717c;font-size:13px}nav small{color:#b4d3d9}.title{margin:34px 0 22px}section,article{border:1px solid #dae2e5;background:white;border-radius:14px;padding:22px}section{margin-top:16px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}b{display:block;font-size:26px;margin:9px 0 6px}.tag{background:#dff5ee;color:#00674f;border-radius:20px;padding:5px 12px;font-size:13px}.warn{color:#a14b18;background:#fff0dc}button,select{border:1px solid #cad7dc;background:white;color:inherit;border-radius:8px;padding:10px;font:inherit;cursor:pointer}button{background:#126654;color:white;border:none}.empty{text-align:center;padding:56px 10px;color:#58727e}.empty svg{display:block;margin:0 auto 15px}.empty h2{color:#203b44;margin-bottom:6px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}td,th{padding:14px 10px;border-bottom:1px solid #e3ebef}th{color:#57717c;font-size:12px}td:first-child,th:first-child{text-align:left}footer{margin:20px 0 40px}#plot svg{width:100%;height:190px}#plot{margin-top:15px}#error{color:#963e22} @media(max-width:800px){.grid{grid-template-columns:1fr 1fr;gap:8px}article,section{padding:14px}b{font-size:21px}nav small{font-size:11px}strong{font-size:18px}}
+</style>
+<header><nav><strong><span>Λ</span> ATHENA</strong><small>NIFTY &nbsp; / &nbsp; READ ONLY</small></nav></header>
+<main><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><select id="day"><option>Today</option></select> <button id="refresh">Refresh</button></div></div>
+<p id="error" role="alert"></p>
+<div class="grid">
+<article><small>Recorder</small><b id="worker">—</b><small id="pulse">Checking heartbeat</small></article>
+<article><small>Market database</small><b id="db">—</b><small>PostgreSQL · Market</small></article>
+<article><small>Index samples</small><b id="ticks">—</b><small id="last">NIFTY 50</small></article>
+<article><small>Depth samples</small><b id="samples">—</b><small id="contracts">Options</small></article>
+</div>
+<section><div class="row"><h2>NIFTY 50 &nbsp; <span id="price"></span></h2><span class="tag" id="market">Checking session</span></div>
+<div id="plot"></div><div class="row"><small id="range"></small><small id="next"></small></div></section>
+<section><div class="row"><h2>Option depth</h2><select id="filter" aria-label="Contract type"><option value="">Calls &amp; puts</option><option>CE</option><option>PE</option></select></div>
+<div class="scroll"><table><thead><tr><th>Contract</th><th>Bid ₹</th><th>Ask ₹</th><th>Bid size</th><th>Ask size</th><th>Observed IST</th><th>Quality</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="none" class="empty">No depth samples for this session.</div></section>
+<footer class="row"><span id="updated">Connecting…</span><span>Groww · Real observations only · Refreshes every 15s</span></footer></main>
+<script>
+const el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
+const clock=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'}), fmt=x=>x==null?'—':x.toLocaleString('en-IN',{maximumFractionDigits:2});
+let quotes=[],request=0;
+function table(){
+ const list=quotes.filter(q=>!el('filter').value||q[1]===el('filter').value);
+ el('none').hidden=!!list.length; el('rows').replaceChildren();
+ for(const [name,side,bid,ask,bs,as,ts,state] of list){
+ const row=el('rows').insertRow();
+ for(const v of [name,fmt(bid),fmt(ask),fmt(bs),fmt(as),clock(ts),state]) row.insertCell().textContent=v;
+ row.lastChild.className=state==='Valid'?'tag':'tag warn';
+ }}
+function plot(points){
+ put('price',points.length?fmt(points.at(-1)[1]):'');
+ if(!points.length){el('plot').innerHTML='<div class="empty"><h2>No index observations yet</h2>Recorded prices will appear here after the feed delivers data.</div>';return}
+ const prices=points.map(p=>p[1]),lo=Math.min(...prices),hi=Math.max(...prices),first=Date.parse(points[0][0]);
+ const xy=points.map(([t,p])=>[10+980*(Date.parse(t)-first)/Math.max(60000,Date.parse(points.at(-1)[0])-first),175-155*(p-lo)/(hi-lo||1)]);
+ const line=xy.map(([x,y],i)=>(!i||Date.parse(points[i][0])-Date.parse(points[i-1][0])>60000?'M':'L')+x+' '+y).join(' ');
+ el('plot').innerHTML='<svg viewBox="0 0 1000 190" preserveAspectRatio="none"><path stroke="#e1eaed" d="M0 20H1000 M0 95H1000 M0 175H1000"/><path stroke="#00866a" fill="none" stroke-width="3" d="'+line+'"/>'+xy.map(([x,y])=>'<circle fill="#00866a" cx="'+x+'" cy="'+y+'" r="2"/>').join('')+'</svg>';
+ put('range',clock(points[0][0])+' – '+clock(points.at(-1)[0])+' IST · Low '+fmt(lo)+' / High '+fmt(hi));
+}
+async function load(){
+ const id=++request,day=el('day').value;
+ try{const res=await fetch('/api/session'+(day.includes('-')?'?day='+day:''),{cache:'no-store',signal:AbortSignal.timeout(11000)});
+ if(!res.ok)throw Error();const d=await res.json();if(id!==request)return;
+ put('error','');el('day').replaceChildren(...d.days.map(x=>new Option(x,x,false,x===d.day)));
+ const ok=d.heartbeat!=null&&d.heartbeat<30;
+ put('worker',ok?'Online':'Check worker');put('pulse',d.heartbeat==null?'No heartbeat':'Heartbeat '+d.heartbeat+'s ago');
+ put('db','Connected');put('ticks',fmt(d.ticks));put('samples',fmt(d.samples));put('contracts',d.quotes.length+' contracts observed');
+ put('last',d.latest?'Last event '+clock(d.latest)+' IST':'No ticks recorded');
+ put('market',d.active?'Session open':d.hours?'Outside session':'No session scheduled');
+ put('next',d.next?'Next session · '+d.next:'No future session configured');
+ put('range',d.hours?d.hours.join(' – ')+' IST':'Exchange time · IST');
+ if(d.active&&(!d.latest||Date.parse(d.now)-Date.parse(d.latest)>30000))put('error','No fresh index data. Check the Groww feed.');
+ plot(d.points);quotes=d.quotes;table();put('updated','Updated '+clock(d.now)+' IST');
+ }catch{if(id!==request)return;put('error','Cannot refresh. Data is unavailable.');for(const k of ['worker','pulse','ticks','samples','last','contracts','market','price','range','next','plot','updated'])put(k,'—');put('db','Unknown');quotes=[];table()}}
+el('refresh').onclick=el('day').onchange=load;el('filter').onchange=table;load();setInterval(load,15000)
+</script></html>

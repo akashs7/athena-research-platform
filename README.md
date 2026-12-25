@@ -1,8 +1,27 @@
 # Athena Research Platform
 
-A research platform (not an auto-trader) for discovering whether combinations
-of market signals — technicals, options chain, sentiment — have predictive
-power over the next 1–2 hours on Nifty/Bank Nifty. Paper trading only.
+Athena researches whether technical, options-chain and sentiment signals
+predict market moves over the next 1–2 hours. It does not currently execute
+orders. The first trading release will simulate orders only.
+
+## First trading release (planned)
+
+- **Market:** NIFTY intraday long calls and puts only. BANKNIFTY comes later.
+- **Account:** ₹1,00,000 virtual starting capital. Do not submit broker orders.
+- **Hosting:** run the bot as an independent service on a home server, not
+  inside a browser session. Use a private web app to monitor performance,
+  inspect decisions, and start, pause or stop the bot.
+- **Web access:** route `https://athena.s7labs.dev` through Cloudflare Tunnel
+  to the web app's private HTTP listener. Protect the hostname with Cloudflare
+  Access before publishing the route. Serve the UI and API under the same
+  hostname; keep the worker and database private. No router port forwarding
+  is needed. This inbound tunnel does not provide a static outbound broker IP.
+- **Evaluation:** record contract quotes, simulated fills, costs, exits and
+  drawdown. If real option quotes are missing or stale, skip the entry;
+  never count mock data or index returns as option performance.
+- **Future live trading:** separate from the paper release. Require manual
+  approval for each order initially. Restricted automation comes later,
+  only after evaluation and explicit capital, quantity and loss limits.
 
 This repo currently implements **Part 1 (Data Platform)** plus a **monitoring
 dashboard**: ingestion from Groww's API (or simulated mock data), causal
@@ -91,6 +110,67 @@ Run tests:
 ```bash
 pytest
 ```
+
+## Private market monitor
+
+Run `python infra/deploy_monitor.py` from the root to deploy the read-only
+monitor to the existing home server. This restarts the recorder to mount
+heartbeat support; deploy outside trading hours. The monitor reads three
+market tables, not broker secrets. It refreshes every 15 seconds.
+The recorder heartbeat indicates process activity, not valid quotes.
+Use port 3100 over Tailscale or via host-local loopback. Access is
+network-based: restrict Tailscale ACLs and protect the entire hostname
+with Cloudflare Access before routing the tunnel to http://127.0.0.1:3100.
+
+## Home-server database maintenance
+
+The home-server stack is separate from the development Compose example.
+Run `infra/maintain.ps1` from Windows against the existing Athena PostgreSQL
+host. It sends only an explicit file list, not the local environment or broker
+credentials. The tools container uses the server's application secret and
+private Docker network. Revision 0001 targets a fresh athena_market database;
+do not apply it blindly over an unversioned schema. Include future revisions
+in the deployment archive before upgrading.
+
+The backup container runs at 16:30 UTC (22:00 IST) daily while online.
+It writes compressed custom-format dumps of athena_market, athena_research
+and athena_paper under ~/athena-postgres/backups and expires dumps after
+30 days. These are same-host backups, not protection against disk failure.
+Keep role credentials separately; database dumps do not recreate roles.
+The deployment checks restoration in temporary databases, never over originals.
+
+## M2: record and replay NIFTY depth
+
+The home-server worker is managed by Docker Compose in
+`~/athena-postgres/recorder`. Inspect it there with `docker compose logs
+--tail 30 recorder`. Do not start a second recorder against the same DB.
+Redeploy from the project root with `python infra/deploy_recorder.py --reuse-secrets`
+to retain server credentials. Omitting the flag sends the two local Groww
+credentials over SSH. Restart the worker after updating its calendar.
+
+Use a separate DATABASE_URL for real capture, never a development database
+with mock-trained weights. From the repo root, using the project environment:
+
+```bash
+python -m scripts.nifty_session record 2026-12-28
+python -m scripts.nifty_session replay 2026-12-28
+```
+
+Start record during the approved session. It requires live Groww credentials,
+never submits orders and stops sampling at close. The first run adds three
+tables via init_db. Use one recorder per database. It tracks the nearest three
+strikes of the nearest expiry and keeps prior subscriptions. Repeat
+`--retain SYMBOL` for contracts to restore after restarting.
+
+[Session allowlist](config/sessions.json) covers Dec 28–31, 2026 only.
+Maintain it from the [NSE F&O calendar](https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf)
+and special-session notices. Times are IST; unlisted dates are blocked.
+
+Replay reports minute checkpoints and counts of fresh paired quotes and
+scoreable minutes. Depth older than 10 seconds is rejected. Technical inputs
+are sampled index ticks, not exchange candles; 50 consecutive minutes are
+required after a gap. Missing model history uses equal weights. Eligibility
+is a data check, not an order, fill or performance result.
 
 ## Using real Groww data
 
@@ -203,6 +283,13 @@ often as you like (e.g. nightly) as more live data comes in.
 
 ## Roadmap
 
+Follow the [delivery plan and task checklist](docs/DELIVERY_PLAN.md) for
+the home-server paper bot. Start with quote access and historical replay,
+then build the simulator, worker, private web app and deployment. Evaluate
+forward results before considering any live release.
+
+### Research workstreams (legacy phase numbers, not delivery order)
+
 1. **Phase 0 (this repo)** — data platform + monitoring dashboard, mock or
    live Groww data.
 2. **Phase 1 (in progress)** — weighted signal model (`research/`, see
@@ -221,7 +308,7 @@ often as you like (e.g. nightly) as more live data comes in.
 
 ---
 
-## Deploying to GCP
+## Optional alternative: deploying to GCP
 
 Two viable paths depending on how much you want to spend/manage. Recommended:
 **start with Path A**, move to Path B only once you outgrow it (bigger data

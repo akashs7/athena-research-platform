@@ -108,10 +108,23 @@ def retrain_weights(
 
     Raises `InsufficientDataError` if there isn't enough labeled history yet.
     """
-    since = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+    if horizon_minutes <= 0:
+        raise ValueError("positive horizon required")
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=lookback_days)
     feature_vectors = _load_feature_vectors(session, symbol, since)
     candles = _load_candles(session, symbol, since)
 
+    # Exclude unclosed minute bars and observations not available at fit time.
+    def utc(ts):
+        return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+
+    candles = [c for c in candles if utc(c.ts) + timedelta(minutes=1) <= now]
+    feature_vectors = [
+        f for f in feature_vectors
+        if utc(f.ingested_at) <= now
+        and utc(f.ingested_at) < utc(f.ts) + timedelta(minutes=horizon_minutes)
+    ]
     labels = _forward_return_labels(feature_vectors, candles, horizon_minutes)
     all_names = [ind.name for ind in indicators()]
 

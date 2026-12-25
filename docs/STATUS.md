@@ -1,5 +1,9 @@
 # Project Status
 
+**Delivery priority:** [M2 — capture and replay](DELIVERY_PLAN.md#m2--build-the-replay-dataset).
+Use the delivery plan for milestone order and task checkboxes. The research
+phases below describe the earlier implementation baseline.
+
 Living tracker for what's done, what's next, what's blocked, and the
 alternatives under consideration. Update this file whenever a task
 completes, a blocker appears/resolves, or priorities shift — treat it as
@@ -7,7 +11,59 @@ the source of truth for "where are we" rather than re-deriving it from chat
 history. See [README.md](../README.md) for setup/usage and
 [ARCHITECTURE.md](./ARCHITECTURE.md) for design rationale.
 
-_Last updated: 2026-07-20_
+## M2 evidence — 2026-12-25
+
+Early M5 monitor deployed on loopback and Tailscale port 3100. Browser
+verified session selection, database reads and the recorder heartbeat.
+No market samples yet. Owner verified Cloudflare Tunnel routing.
+Cloudflare Access policy verification remains pending. No orders or mutation endpoints.
+
+Home server: athena_market migrated to 0001 (10 application tables).
+ORM insert/read/rollback and Alembic drift check passed. Initial compressed
+backups of market, paper and research restored in scratch databases.
+Daily 22:00 IST same-host backups configured with 30-day retention.
+First scheduled run not yet observed. The initial host permission failure
+left an empty restore_test_athena_market_* database; subsequent tests used
+container-side reads and removed their temporary databases.
+
+52 tests passed locally. A synthetic 375-minute session replayed identically;
+the injected missing put blocked eligibility. The CLI rejected Christmas
+and reported zero paired minutes on an empty database. See the
+[recorder instructions](../README.md#m2-record-and-replay-nifty-depth).
+Home-server recorder deployed in standby. Verified PostgreSQL reads, Groww
+login and NIFTY CE/PE discovery with mock mode disabled. First allowed
+session: Dec 28, 09:15 IST. M2.2 remains open for actual quote capture,
+price units, timestamp freshness and repeat replay of a full session.
+The calendar stops after Dec 31. No live P&L.
+
+## M1 evidence — 2026-12-25
+
+- **1.1 passed.** Windows Python 3.12.14, [dependency snapshot](../requirements-windows-py312.lock).
+  Reproduce with Python 3.12: `python -m venv .venv`, then
+  `.venv/Scripts/python.exe -m pip install -r requirements-windows-py312.lock`
+  and `.venv/Scripts/python.exe -m pytest -q`. Pip check passed.
+  Initially 40 passed, one failure: sentiment test assumed a configured token.
+  Tested both token states without changing runtime behaviour. **43 passed**,
+  including a NIFTY cycle using in-memory SQLite, simulated market inputs
+  and stubbed sentiment. This is not evidence of live broker access.
+- **1.2 partial.** Direct Yahoo fallback client: 1,500 NIFTY minute bars,
+  Dec 21–24, first 03:45 UTC, last 09:59 UTC (09:15–15:29 IST).
+  Zero duplicate timestamps or within-day minute gaps. Not a test of a
+  real Groww denial or of individual candle accuracy.
+- **1.2/1.3 broker checks, after hours.** Groww TOTP authentication and
+  instrument discovery succeeded. REST returned forbidden for NIFTY quotes,
+  historical candles (feed fallback disabled), expiries, chain and both
+  individual 29 Dec 2026 NIFTY 25,000 options (lot 65, tick ₹0.05).
+  GrowwFeed depth subscriptions returned without error but both values
+  were empty after four seconds. Retest current near-ATM contracts during
+  market hours for fresh timestamps, bid/ask and sizes before selecting a
+  provider. Empty after-hours data does not establish a feed restriction.
+- **1.4 provisional alternatives.** [Upstox full quotes](https://upstox.com/developer/api-documentation/get-full-market-quote/)
+  supports 500 instruments per request; [Kite quotes](https://kite.trade/docs/connect/v3/market-quotes/)
+  include depth and an instrument master; [Kite Connect](https://zerodha.com/products/api/)
+  lists ₹500/month for streaming and historical data. Confirm account costs,
+  NIFTY coverage, rate limits, historical depth and recording rights before selection.
+  No provider change yet. M2 can begin with labelled fixtures only.
 
 See also: [ARCHITECTURE.md](./ARCHITECTURE.md) (component design) and
 [LOW_LEVEL_DESIGN.md](./LOW_LEVEL_DESIGN.md) (per-function reference +
