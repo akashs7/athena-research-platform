@@ -4,6 +4,10 @@ services:
     build: ./src
     restart: unless-stopped
     read_only: true
+    environment:
+      CF_ACCESS_TEAM: "${CF_ACCESS_TEAM:-}"
+      CF_ACCESS_AUD: "${CF_ACCESS_AUD:-}"
+      TAIL_IP: "${TAIL_IP}"
     user: "${UID_HOST}:${GID_HOST}"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -11,11 +15,12 @@ services:
       - "127.0.0.1:3100:3100"
       - "${TAIL_IP}:3100:3100"
     volumes:
+      - ./operator.sha256:/operator.sha256:ro
       - ./password:/password:ro
       - ./heartbeat:/heartbeat:ro
       - ../recorder/src/config/sessions.json:/sessions.json:ro
     healthcheck:
-      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:3100/api/session',timeout=10)"]
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:3100/health',timeout=10)"]
       interval: 30s
       timeout: 12s
       start_period: 5s

@@ -1,0 +1,29 @@
+name: athena-paper
+services:
+  worker:
+    image: athena-recorder-recorder:latest
+    pull_policy: never
+    entrypoint: ["python","-B","-u","-m","paper.worker"]
+    working_dir: /worker
+    restart: unless-stopped
+    user: "${UID_HOST}:${GID_HOST}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./src:/worker:ro
+      - ../app.secret:/password:ro
+      - ../recorder/src/config/sessions.json:/sessions.json:ro
+    healthcheck:
+      test: ["CMD","python","-B","-c","from paper.worker import database,status,select,datetime,timezone; c=database('athena_paper').connect(); t=c.scalar(select(status.c.info))['heartbeat']; assert (datetime.now(timezone.utc)-datetime.fromisoformat(t)).total_seconds()<30"]
+      interval: 15s
+      timeout: 10s
+      start_period: 10s
+    logging:
+      options:
+        max-size: 5m
+        max-file: "3"
+networks:
+  default:
+    external: true
+    name: athena-pg_default

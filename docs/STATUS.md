@@ -1,6 +1,6 @@
 # Project Status
 
-**Delivery priority:** [M2 — capture and replay](DELIVERY_PLAN.md#m2--build-the-replay-dataset).
+**Delivery priority:** M3 paper simulation alongside M2 real-session validation.
 Use the delivery plan for milestone order and task checkboxes. The research
 phases below describe the earlier implementation baseline.
 
@@ -10,6 +10,38 @@ completes, a blocker appears/resolves, or priorities shift — treat it as
 the source of truth for "where are we" rather than re-deriving it from chat
 history. See [README.md](../README.md) for setup/usage and
 [ARCHITECTURE.md](./ARCHITECTURE.md) for design rationale.
+
+## M5 authentication — 2026-12-26
+
+Owner confirmed successful Cloudflare Access sign-in to the deployed dashboard.
+The origin loaded the team's signing keys and rejected unsigned requests to
+the dashboard, APIs and legacy login. Phone-specific testing remains open.
+
+## M5 evidence — 2026-12-25
+
+Operator login and paper commands deployed. 72 tests pass locally. Over
+Tailscale, anonymous access returned 401, authenticated reads worked,
+two identical Pause requests produced one acknowledgement, and logout
+revoked access. Worker remains paused. Web Start is blocked by the database
+until real feed validation. Phone and Cloudflare sign-in checks are pending.
+
+## M4 evidence — 2026-12-25
+
+Worker deployed paused; PostgreSQL heartbeat verified. 69 local tests passed, including simulated restart with
+an open position, duplicate commands, latched stop, failed transaction,
+missing exit, session summary and future-tick exclusion. Real-session
+operation and failure drills on the server
+remain outstanding. Do not infer live feed quality from a worker heartbeat.
+
+## M3 evidence — 2026-12-25
+
+64 tests passed locally, including persisted restart state, duplicate rejection,
+loss lockout, missing exits and an end-to-end scripted fixture. The hand-priced
+profitable test nets ₹255.26; the unchanged-quote fixture nets −₹101.55.
+These are fixtures using per-fill retail NSE charge estimates, not strategy results.
+The PostgreSQL nifty-forward account opened with ₹1,00,000 virtual cash.
+The private portfolio tab reads a filtered view; no scripted trades were seeded.
+Pending: live depth validation and recorded replay.
 
 ## M2 evidence — 2026-12-25
 

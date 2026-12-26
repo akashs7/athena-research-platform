@@ -135,5 +135,6 @@ def replay(session, day, calendar, source, *, simulated=False):
                        if side == "CE" and (exp, strike, "PE") in sides)
         score = signal_at(session, at, bars, simulated) if pairs else None
         yield dict(at=at.isoformat(), simulated=simulated, quality=states, pairs=pairs,
+                   spot=bars[-1]["close"] if bars else None,
                    score=score, eligible=bool(not simulated and pairs and score is not None))
         at += MINUTE

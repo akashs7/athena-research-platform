@@ -73,3 +73,187 @@ def session(day: date | None = None):
                 ticks=sum(r[1] for r in series), samples=rows[0][-1] if rows else 0,
                 points=[[r[0],r[2]] for r in series], latest=series[-1][3] if series else None,
                 quotes=quotes)
+
+
+@app.get("/api/paper")
+def portfolio():
+    """Only the forward account, never development or historical replay accounts."""
+    try:
+        db = psycopg2.connect(host="db", dbname="athena_paper", user="athena_monitor",
+                              password=Path("/password").read_text().strip(), connect_timeout=4,
+                              options="-c statement_timeout=5000 -c default_transaction_read_only=on")
+        try:
+            with db.cursor() as cur:
+                cur.execute("SELECT at, state FROM public.forward_ledger ORDER BY at DESC LIMIT 1")
+                last = cur.fetchone()
+                if not last:
+                    raise HTTPException(503, "Account not initialized")
+                cur.execute("""SELECT at, action, details, reason FROM public.forward_ledger
+                               WHERE action IN ('BUY','SELL') ORDER BY at DESC LIMIT 50""")
+                fills = cur.fetchall()
+                cur.execute("""SELECT at, action, reason FROM public.forward_ledger
+                               ORDER BY at DESC LIMIT 8""")
+                decisions = cur.fetchall()
+                cur.execute("SELECT info FROM paper_worker WHERE id=1")
+                worker = cur.fetchone()[0]
+                if worker.get("heartbeat"):
+                    worker["age"] = int(time.time()-datetime.fromisoformat(worker["heartbeat"]).timestamp())
+                cur.execute("SELECT day, summary FROM paper_reports ORDER BY day DESC LIMIT 1")
+                report = cur.fetchone()
+                cur.execute("""SELECT token,command,operator_name,requested_at,result,acknowledged_at
+                               FROM paper_commands ORDER BY seq DESC LIMIT 10""")
+                history = cur.fetchall()
+                cur.execute("""SELECT at, (state->>'realised')::bigint +
+                               (state->>'unrealised')::bigint AS pnl,
+                               coalesce((details->>'fee')::bigint,0)
+                               FROM forward_ledger ORDER BY at""")
+                curve = []
+                fees = peak = drawdown = 0
+                for stamp, value, fee in cur:
+                    fees += fee
+                    if value is not None:
+                        peak = max(peak, value)
+                        drawdown = max(drawdown, peak-value)
+                        if not curve or curve[-1][1] != value:
+                            curve.append([stamp, value])
+        finally:
+            db.close()
+    except psycopg2.Error:
+        raise HTTPException(503, "Paper ledger unavailable") from None
+    at, state = last
+    return dict(at=at, state=state, fills=fills, decisions=decisions, worker=worker, report=report,
+                history=history, fees=fees, drawdown=drawdown, curve=curve)
+"""One operator, opaque sessions held only in the single web process."""
+import hashlib
+import re
+import jwt
+from starlette.concurrency import run_in_threadpool
+import os
+import secrets
+import time
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from fastapi import Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+sessions = {}
+TEAM = os.getenv("CF_ACCESS_TEAM", "").strip().lower()
+AUD = os.getenv("CF_ACCESS_AUD", "").strip()
+ACCESS = bool(TEAM or AUD)
+if ACCESS and not (re.fullmatch(r"[a-z0-9-]+\.cloudflareaccess\.com", TEAM)
+                   and re.fullmatch(r"[a-f0-9]{64}", AUD)):
+    raise RuntimeError("Configure both the Access team domain and Athena application AUD")
+ISSUER = "https://" + TEAM
+keys = jwt.PyJWKClient(ISSUER + "/cdn-cgi/access/certs", timeout=5) if ACCESS else None
+
+
+def identity(token):
+    key = keys.get_signing_key_from_jwt(token)
+    claims = jwt.decode(token, key.key, algorithms=["RS256"], issuer=ISSUER,
+                        audience=AUD, options={"require": ["exp", "iat", "sub", "email"]})
+    email = claims["email"]
+    if not isinstance(email, str) or not email.strip() or claims.get("type") != "app":
+        raise jwt.InvalidTokenError("Human Access identity required")
+    return email
+ORIGINS = {"https://athena.s7labs.dev", "http://127.0.0.1:3100"}
+if os.getenv("TAIL_IP"):
+    ORIGINS.add("http://" + os.environ["TAIL_IP"] + ":3100")
+
+
+def password_hash():
+    return Path("/operator.sha256").read_text().strip()
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    path = request.url.path
+    origin = request.headers.get("origin", "")
+    token = request.cookies.get("athena_session", "")
+    if request.method not in ("GET", "HEAD") and (
+        origin not in ORIGINS or origin.split("//")[1] != request.headers.get("host")
+        or request.headers.get("x-athena") != "paper"
+    ):
+        return JSONResponse({"detail": "Untrusted request"}, status_code=403)
+    request.state.operator = "owner"
+    if ACCESS and path != "/health":
+        assertion = request.headers.get("cf-access-jwt-assertion")
+        if path == "/login" or not assertion or request.headers.get("host") != "athena.s7labs.dev":
+            return JSONResponse({"detail": "Use Cloudflare Access"}, status_code=401)
+        try:
+            request.state.operator = await run_in_threadpool(identity, assertion)
+        except (jwt.PyJWTError, ValueError, TypeError):
+            return JSONResponse({"detail": "Invalid Access identity"}, status_code=401)
+        response = await call_next(request)
+    elif path not in ("/login", "/health") and sessions.get(token, 0) <= time.monotonic():
+        if path == "/":
+            response = FileResponse("login.html")
+        else:
+            response = JSONResponse({"detail": "Sign in required"}, status_code=401)
+    else:
+        response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+class Login(BaseModel):
+    password: str
+
+
+@app.post("/login")
+async def login(body: Login, request: Request, response: Response):
+    if not secrets.compare_digest(hashlib.sha256(body.password.encode()).hexdigest(), password_hash()):
+        raise HTTPException(401, "Invalid access key")
+    now = time.monotonic()
+    for old in list(sessions):
+        if sessions[old] <= now:
+            sessions.pop(old)
+    token = secrets.token_urlsafe(32)
+    sessions[token] = now + 3600
+    response.set_cookie("athena_session", token, max_age=3600, httponly=True,
+                        secure=request.headers["origin"].startswith("https:"), samesite="strict")
+    return {"operator": "owner"}
+
+
+@app.post("/logout")
+async def logout(request: Request, response: Response):
+    if ACCESS:
+        return {"redirect": "/cdn-cgi/access/logout"}
+    sessions.pop(request.cookies.get("athena_session"), None)
+    response.delete_cookie("athena_session")
+    return {"ok": True}
+
+
+class Command(BaseModel):
+    token: UUID
+    command: Literal["pause", "start", "close", "emergency"]
+
+
+@app.post("/api/commands")
+def submit(body: Command, request: Request):
+    try:
+        db = psycopg2.connect(host="db", dbname="athena_paper", user="athena_monitor",
+            password=Path("/password").read_text().strip(), connect_timeout=4,
+            options="-c default_transaction_read_only=off -c statement_timeout=5000")
+        try:
+            db.set_session(readonly=False)
+            with db, db.cursor() as cur:
+                cur.execute("SELECT set_config('athena.operator',%s,true)", (request.state.operator,))
+                cur.execute("SELECT public.request_paper(%s,%s)", (str(body.token), body.command))
+                result = cur.fetchone()[0]
+        finally:
+            db.close()
+    except psycopg2.Error:
+        raise HTTPException(503, "Unable to confirm request; check command history") from None
+    if result.startswith("blocked"):
+        raise HTTPException(409, result)
+    return {"result": result}

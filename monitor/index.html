@@ -1,11 +1,28 @@
-﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Athena · Market monitor</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#152c36;font:15px system-ui;font-variant-numeric:tabular-nums}
 header{background:#102e38;color:white}main,nav{width:min(1180px,93%);margin:auto}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{height:72px}strong{font-size:22px;letter-spacing:2px}strong span{color:#61dabd}h1{font-size:clamp(25px,4vw,34px);letter-spacing:-1px;margin:0}h2{font-size:17px;margin:0}small,label,footer{color:#57717c;font-size:13px}nav small{color:#b4d3d9}.title{margin:34px 0 22px}section,article{border:1px solid #dae2e5;background:white;border-radius:14px;padding:22px}section{margin-top:16px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}b{display:block;font-size:26px;margin:9px 0 6px}.tag{background:#dff5ee;color:#00674f;border-radius:20px;padding:5px 12px;font-size:13px}.warn{color:#a14b18;background:#fff0dc}button,select{border:1px solid #cad7dc;background:white;color:inherit;border-radius:8px;padding:10px;font:inherit;cursor:pointer}button{background:#126654;color:white;border:none}.empty{text-align:center;padding:56px 10px;color:#58727e}.empty svg{display:block;margin:0 auto 15px}.empty h2{color:#203b44;margin-bottom:6px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}td,th{padding:14px 10px;border-bottom:1px solid #e3ebef}th{color:#57717c;font-size:12px}td:first-child,th:first-child{text-align:left}footer{margin:20px 0 40px}#plot svg{width:100%;height:190px}#plot{margin-top:15px}#error{color:#963e22} @media(max-width:800px){.grid{grid-template-columns:1fr 1fr;gap:8px}article,section{padding:14px}b{font-size:21px}nav small{font-size:11px}strong{font-size:18px}}
+button:disabled{opacity:.5;cursor:not-allowed}#controls button{margin:5px 3px}#controls [data-action=emergency]{background:#a92b28}#controls [data-action=close]{background:#784412}#equity svg{width:100%;height:120px}#commandState{overflow-wrap:anywhere}section p{line-height:1.5}
 </style>
-<header><nav><strong><span>Λ</span> ATHENA</strong><small>NIFTY &nbsp; / &nbsp; READ ONLY</small></nav></header>
-<main><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><select id="day"><option>Today</option></select> <button id="refresh">Refresh</button></div></div>
+<header><nav><strong><span>Λ</span> ATHENA</strong><small>NIFTY &nbsp; / &nbsp; PAPER</small><button id="logout">Sign out</button></nav></header>
+<main>
+<div style="margin-top:22px"><button id="marketTab">Market monitor</button> <button id="paperTab">Paper portfolio</button></div>
+<div id="portfolio" hidden>
+<div class="row title"><h1>Paper portfolio</h1><span class="tag">Virtual money · No live orders</span></div>
+<p id="notice" role="status">Reading paper ledger…</p>
+<p id="summary"></p>
+<div id="balances" class="grid"></div>
+<section id="controls"><div class="row"><h2>Paper controls</h2><small id="guard">Checking worker</small></div>
+<p><button data-action="start" disabled>Start paper bot</button><button data-action="pause">Pause entries</button><button data-action="close">Close all</button><button data-action="emergency">Emergency stop</button></p>
+<small>Pause keeps exits active. Close all requests simulated exits. Emergency stop also locks the worker until server review.</small>
+<p id="commandState" role="status"></p><div class="scroll"><table><thead><tr><th>Request</th><th>Operator</th><th>Requested IST</th><th>Result</th><th>Acknowledged IST</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section><h2>Equity history</h2><p id="metrics"></p><div id="equity"></div></section>
+<section><h2>Open position</h2><p id="position"></p><small id="limits"></small></section>
+<section><h2>Recent fills</h2><div class="scroll"><table><thead><tr><th>Time · IST</th><th>Side</th><th>Contract</th><th>Qty</th><th>Price</th><th>Charges</th><th>Net P&amp;L</th></tr></thead><tbody id="fills"></tbody></table></div><p id="noFills">No paper fills recorded.</p></section>
+<section><h2>Decision log</h2><div class="scroll"><table><tbody id="decisions"></tbody></table></div></section>
+<footer id="asof"></footer></div>
+<div id="marketPage"><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><select id="day"><option>Today</option></select> <button id="refresh">Refresh</button></div></div>
 <p id="error" role="alert"></p>
 <div class="grid">
 <article><small>Recorder</small><b id="worker">—</b><small id="pulse">Checking heartbeat</small></article>
@@ -18,7 +35,7 @@ header{background:#102e38;color:white}main,nav{width:min(1180px,93%);margin:auto
 <section><div class="row"><h2>Option depth</h2><select id="filter" aria-label="Contract type"><option value="">Calls &amp; puts</option><option>CE</option><option>PE</option></select></div>
 <div class="scroll"><table><thead><tr><th>Contract</th><th>Bid ₹</th><th>Ask ₹</th><th>Bid size</th><th>Ask size</th><th>Observed IST</th><th>Quality</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="none" class="empty">No depth samples for this session.</div></section>
-<footer class="row"><span id="updated">Connecting…</span><span>Groww · Real observations only · Refreshes every 15s</span></footer></main>
+<footer class="row"><span id="updated">Connecting…</span><span>Groww · Real observations only · Refreshes every 15s</span></footer></div></main>
 <script>
 const el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
 const clock=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'}), fmt=x=>x==null?'—':x.toLocaleString('en-IN',{maximumFractionDigits:2});
@@ -40,9 +57,36 @@ function plot(points){
  el('plot').innerHTML='<svg viewBox="0 0 1000 190" preserveAspectRatio="none"><path stroke="#e1eaed" d="M0 20H1000 M0 95H1000 M0 175H1000"/><path stroke="#00866a" fill="none" stroke-width="3" d="'+line+'"/>'+xy.map(([x,y])=>'<circle fill="#00866a" cx="'+x+'" cy="'+y+'" r="2"/>').join('')+'</svg>';
  put('range',clock(points[0][0])+' – '+clock(points.at(-1)[0])+' IST · Low '+fmt(lo)+' / High '+fmt(hi));
 }
+async function api(url,options={}){
+ const res=await fetch(url,options);
+ if(res.status===401){location.reload();throw Error('Expired')}
+ return res
+}
+const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json','X-Athena':'paper'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+el('logout').onclick=async()=>{const r=await post('/logout',{});if(r.ok&&(await r.json()).redirect)location.assign('/cdn-cgi/access/logout');else location.reload()};
+let pending=sessionStorage.getItem('command');
+function uniqueID(){
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ return Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5')
+}
+for(const button of document.querySelectorAll('[data-action]'))button.onclick=async()=>{
+ const command=button.dataset.action;
+ if(command!=='pause'&&!confirm(button.textContent+'? This affects the paper account only.'))return;
+ button.disabled=true;
+ const token=uniqueID(); pending=token;sessionStorage.setItem('command',token);
+ put('commandState','Sending '+command+'…');
+ try{
+ const res=await post('/api/commands',{command,token}),body=await res.json();
+ if(pending!==token)return;
+ if(!res.ok){put('commandState',body.detail||'Request failed');pending=null;sessionStorage.removeItem('command')}
+ else put('commandState','Waiting for worker acknowledgement…');
+ }catch{put('commandState','Request status unknown. Check command history.')}
+ finally{if(command!=='start')button.disabled=false;paper()}
+};
+setInterval(()=>{if(pending)paper()},3000);
 async function load(){
  const id=++request,day=el('day').value;
- try{const res=await fetch('/api/session'+(day.includes('-')?'?day='+day:''),{cache:'no-store',signal:AbortSignal.timeout(11000)});
+ try{const res=await api('/api/session'+(day.includes('-')?'?day='+day:''),{cache:'no-store',signal:AbortSignal.timeout(11000)});
  if(!res.ok)throw Error();const d=await res.json();if(id!==request)return;
  put('error','');el('day').replaceChildren(...d.days.map(x=>new Option(x,x,false,x===d.day)));
  const ok=d.heartbeat!=null&&d.heartbeat<30;
@@ -56,4 +100,61 @@ async function load(){
  plot(d.points);quotes=d.quotes;table();put('updated','Updated '+clock(d.now)+' IST');
  }catch{if(id!==request)return;put('error','Cannot refresh. Data is unavailable.');for(const k of ['worker','pulse','ticks','samples','last','contracts','market','price','range','next','plot','updated'])put(k,'—');put('db','Unknown');quotes=[];table()}}
 el('refresh').onclick=el('day').onchange=load;el('filter').onchange=table;load();setInterval(load,15000)
+const money=v=>v==null?'—':(v/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
+const local=t=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
+function addRow(id,cells){
+ const tr=el(id).insertRow();for(const value of cells) tr.insertCell().textContent=value;
+}
+async function paper(){
+ if(el('portfolio').hidden)return;
+ try{
+ const res=await api('/api/paper',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+ if(!res.ok)throw Error();
+ const data=await res.json(),s=data.state,r=s.config.rules,p=s.position;
+ const w=data.worker,mode={pause:'Paused',run:'Enabled',emergency:'Emergency stop',close:'Closing positions'}[w.mode];
+ const fresh=w.age>=0&&w.age<30;
+ put('notice',[fresh?'Paper worker: '+mode:'Worker heartbeat missing or stale',fresh?w.phase:null,fresh?'Heartbeat '+w.age+'s ago':null,w.alert,s.locked?'Risk lockout':null,s.unresolved?'Unresolved position':null].filter(Boolean).join(' · '));
+ el('notice').className='tag'+(!fresh||w.alert||s.locked||s.unresolved?' warn':'');
+ const ready=fresh&&w.feed_verified===true&&w.mode==='pause'&&!s.locked&&!s.unresolved&&!pending;
+ document.querySelector('[data-action=start]').disabled=!ready;
+ put('guard',!w.feed_verified?'Start locked: real feed not validated':ready?'Ready to start':'Start unavailable');
+ el('history').replaceChildren();
+ for(const [token,cmd,user,requested,result,ack] of data.history){
+ addRow('history',[cmd,user,local(requested),result||'Pending',ack?local(ack):'—']);
+ if(pending===token){
+ put('commandState',result?cmd+': '+result+'. Check positions for fill status.':'Waiting for worker acknowledgement…');
+ if(result){pending=null;sessionStorage.removeItem('command')}
+ }}
+ put('metrics','Total charges '+money(data.fees)+' · Maximum drawdown '+money(data.drawdown));
+ const values=data.curve.map(x=>x[1]+r.capital);
+ if(values.length<2)put('equity','Equity changes will appear here after the first fill.');
+ else{
+ const lo=Math.min(...values),hi=Math.max(...values);
+ const path=values.map((v,i)=>(i?'L':'M')+(i*990/(values.length-1)+5)+' '+(115-110*(v-lo)/(hi-lo||1))).join(' ');
+ el('equity').innerHTML='<svg viewBox="0 0 1000 120" preserveAspectRatio="none" aria-label="Equity by successive valuation change"><path stroke="#00866a" fill="none" stroke-width="3" d="'+path+'"/></svg>';
+ }
+ const report=data.report?.[1];
+ put('summary',report?'Last session '+data.report[0]+' · Net '+money(report.realised)+' · Fees '+money(report.fees)+' · Drawdown '+money(report.drawdown):'');
+ el('balances').replaceChildren();
+ for(const [label,value] of [['Available cash',s.cash],['Realised P&L',s.realised],['Unrealised P&L',s.unrealised],['Net equity',s.unrealised==null?null:r.capital+s.realised+s.unrealised]]){
+ const card=document.createElement('article'),title=document.createElement('small'),amount=document.createElement('b');
+ title.textContent=label;amount.textContent=money(value);amount.style.fontSize='clamp(15px,2vw,24px)';card.append(title,amount);el('balances').append(card)}
+ put('position',p?p.symbol+' · '+p.lot+' units · Entry cost '+money(p.cost):'No open positions');
+ put('limits','Max deployed '+money(r.deployed)+' · Daily loss trigger '+money(r.daily_loss)+' · '+r.trades+' entries per session');
+ el('fills').replaceChildren();el('noFills').hidden=!!data.fills.length;
+ for(const [t,a,d] of data.fills)addRow('fills',[local(t),a,d.symbol,d.quantity,money(d.price),money(d.fee),money(d.pnl)]);
+ el('decisions').replaceChildren();
+ for(const [t,a,reason] of data.decisions)addRow('decisions',[local(t),a,reason]);
+ put('asof','Last ledger event: '+local(data.at)+' IST · Estimated charges · Refreshes every 15s');
+ }catch{put('notice','Paper ledger unavailable. Any displayed balances are stale.')}
+}
+function route(){
+ const show=location.hash==='#paper';
+ el('marketPage').hidden=show;el('portfolio').hidden=!show;
+ for(const id of ['marketTab','paperTab']){const active=(id==='paperTab')===show;
+ el(id).style.background=active?'#126654':'#e3eaec';el(id).style.color=active?'white':'#203b44'}
+ if(show)paper();
+}
+el('marketTab').onclick=()=>location.hash='market';el('paperTab').onclick=()=>location.hash='paper';
+window.addEventListener('hashchange',route);route();setInterval(paper,15000);
 </script></html>

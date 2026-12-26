@@ -39,8 +39,8 @@
 
 ## M3 — Build the strategy, risk checks and paper broker
 
-- [ ] 3.1 Version one baseline: bullish → consider buying a call, bearish → consider buying a put, otherwise wait. Specify thresholds, expiry, strike, spread limits, holding period and closing cutoff before testing.
-- [ ] 3.2 Set configurable premium, lot, open-position, daily loss and trade-count limits. Start paper tests with at most one lot and one position. Reject missing limits or an unaffordable minimum lot. No short options, futures or overnight entries.
+- [x] 3.1 Version one baseline: bullish → consider buying a call, bearish → consider buying a put, otherwise wait. Specify thresholds, expiry, strike, spread limits, holding period and closing cutoff before testing.
+- [x] 3.2 Set configurable premium, lot, open-position, daily loss and trade-count limits. Start paper tests with at most one lot and one position. Reject missing limits or an unaffordable minimum lot. No short options, futures or overnight entries.
 - [ ] 3.3 Simulate buys at the next eligible ask and exits at the next eligible bid. Model latency, available size, slippage and dated fees. Never invent an exit when quotes disappear; flag unresolved exposure.
 - [ ] 3.4 Persist decisions, rejection reasons, orders, fills, cash and positions. Separate realised and unrealised P&L. Use the same strategy and risk checks for replay and forward simulation.
 
@@ -48,8 +48,8 @@
 
 ## M4 — Run the bot independently
 
-- [ ] 4.1 Implement a single active worker, heartbeat, exchange-session scheduling and durable command IDs. Default to paused on first boot.
-- [ ] 4.2 Define controls: pause blocks entries but manages exits; close-all requests simulated exits; emergency stop also cancels pending entries and latches the lockout until reviewed.
+- [x] 4.1 Implement a single active worker, heartbeat, exchange-session scheduling and durable command IDs. Default to paused on first boot.
+- [x] 4.2 Define controls: pause blocks entries but manages exits; close-all requests simulated exits; emergency stop also cancels pending entries and latches the lockout until reviewed.
 - [ ] 4.3 Restore positions and risk counters after restart. Block new entries on feed loss, inconsistent state or database failure. Alert on stale data and unconfirmed exits.
 - [ ] 4.4 Generate a daily summary of decisions, skipped trades, fills, costs, drawdown, open exposure and incidents.
 
@@ -57,10 +57,10 @@
 
 ## M5 — Deliver the private web app
 
-- [ ] 5.1 Add a FastAPI service for account, heartbeat, decisions, positions, performance and commands. Record operator, timestamp, request and worker acknowledgement.
-- [ ] 5.2 Build a responsive dashboard with persistent PAPER label, feed age, equity curve, net P&L, fees, drawdown and trade details. Keep Streamlit for diagnostics.
-- [ ] 5.3 Add start, pause, close-all and emergency stop. Show pending, confirmed and failed states; never display success just because a request was sent.
-- [ ] 5.4 Protect all routes with authenticated access, server-side authorisation and request-forgery protection. Test direct API access, expired sessions and repeated clicks.
+- [x] 5.1 Add a FastAPI service for account, heartbeat, decisions, positions, performance and commands. Record operator, timestamp, request and worker acknowledgement.
+- [x] 5.2 Build a responsive dashboard with persistent PAPER label, feed age, equity curve, net P&L, fees, drawdown and trade details. Keep Streamlit for diagnostics.
+- [x] 5.3 Add start, pause, close-all and emergency stop. Show pending, confirmed and failed states; never display success just because a request was sent.
+- [x] 5.4 Protect all routes with authenticated access, server-side authorisation and request-forgery protection. Test direct API access, expired sessions and repeated clicks.
 
 **Exit:** from a phone and laptop, inspect a decision and stop the worker. Verify unauthorised commands fail and closing the browser leaves the worker running.
 

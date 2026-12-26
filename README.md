@@ -111,15 +111,72 @@ Run tests:
 pytest
 ```
 
+## M3: offline paper replay
+
+Run `python -m scripts.paper_replay --account demo-001` from the repository
+root. This uses synthetic quotes and a **scripted** +0.8 signal after warmup,
+not a prediction. A round trip at unchanged quotes loses ₹101.55 including
+spread, slippage and illustrative charges. Each replay needs a fresh account.
+Use `--day 2026-12-28` only with actual observations for that date in
+DATABASE_URL. Recorded runs use the model, never the scripted signal.
+
+The separate ledger defaults to data/paper.db. Set PAPER_DATABASE_URL in
+the process environment to target a dedicated paper database. The single
+writer stores decisions and resulting balances in paper_events; all money
+is integer paise. No broker API or order credentials are needed for replay.
+
+Baseline nifty-long-v1.1 considers a call at scores ≥0.60 and a put at ≤−0.60,
+nearest strike within the nearest paired expiry, spread ≤₹1. It limits the
+₹1,00,000 account to one lot, one position, ₹10,000 deployed, three entries
+and two consecutive losses per session. ₹250 position and ₹500 daily loss
+triggers are not guaranteed caps. Stop entering ten minutes before close;
+request exit after 90 minutes or five minutes before close, whichever comes
+first. Orders wait at least one second for new depth; buys expire after
+30 seconds. Use one adverse tick per fill and estimate standard retail
+[Groww NSE options charges](https://groww.in/pricing/futures-and-options)
+for sessions from April 2026: ₹20 brokerage, exchange, SEBI, IPFT, GST,
+buy stamp duty and sell STT. Round each component to paise per fill.
+Contract-note rounding, exercise and broker force-close fees can differ.
+A missing exit stays open
+for reconciliation. No live trading or automatic execution is enabled.
+
+## Forward paper worker
+
+After deploying the recorder and portfolio, run `python infra/deploy_worker.py`
+from the project root. The worker uses PostgreSQL observations only, with
+no Groww credential mounts or broker execution API. The first boot is paused.
+Subsequent boots restore the saved mode, positions, pending orders and limits.
+The portfolio displays heartbeat freshness and the latest report.
+
+Operator commands run in the home server's ~/athena-postgres/worker directory.
+For example: `docker compose exec worker python -B -m paper.worker pause --id review-001`.
+Use a unique ID per intent; repeat the identical command and ID to read its
+result. Acceptance does not imply an exit filled. Verify cash and exposure.
+Pause cancels pending entries but manages exits. Close requests an exit and
+pauses. Emergency latches a stop; reset only returns a flat stopped account
+to pause. Validate the live feed and calendar before starting. Web Start
+requires a verified feed flag on the worker; emergency reset stays server-only.
+
 ## Private market monitor
 
-Run `python infra/deploy_monitor.py` from the root to deploy the read-only
-monitor to the existing home server. This restarts the recorder to mount
+Run `python infra/deploy_monitor.py --web-only` to update the existing
+monitor after worker and ledger setup. First setup restarts the recorder to mount
 heartbeat support; deploy outside trading hours. The monitor reads three
-market tables, not broker secrets. It refreshes every 15 seconds.
+market tables and a filtered forward-paper view, not broker secrets. It refreshes every 15 seconds.
 The recorder heartbeat indicates process activity, not valid quotes.
-Use port 3100 over Tailscale or via host-local loopback. Access is
-network-based: restrict Tailscale ACLs and protect the entire hostname
+For Cloudflare-only login, protect the entire athena.s7labs.dev hostname
+with a self-hosted Access application and allow only the owner. Every allowed
+human identity has paper controls. Set CF_ACCESS_TEAM (team hostname, no scheme)
+and CF_ACCESS_AUD (Athena application audience, not SSH) in the monitor
+server's Compose .env. Recreate the web container. Signed Access assertions
+are checked on each protected request; direct Tailscale and operator-key login
+are disabled in this mode. Verify the public login and anonymous API rejection.
+
+Until Access is configured, sign in with the operator key in the ignored data/athena-operator.key
+file. Store it privately; only its digest is deployed. Sessions last one hour
+and end on logout or web restart. Commands require same-origin requests and
+are audited separately from fills. The dashboard cannot reset emergency stops.
+Use port 3100 over Tailscale or via host-local loopback. Restrict Tailscale ACLs and protect the entire hostname
 with Cloudflare Access before routing the tunnel to http://127.0.0.1:3100.
 
 ## Home-server database maintenance
