@@ -11,6 +11,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
+from paper.readiness import assess, record_check
 from paper.broker import Book, Broker, Rules, events, paise
 from research.replay import IST, MINUTE, quality, session_bounds, signal_at, utc
 
@@ -72,11 +73,13 @@ def snapshot(session, start, now, decide):
         IndexSample.observed_at.between(start if decide else now-timedelta(seconds=10), now)
     ).order_by(IndexSample.observed_at))
     bars, spot = [], None
+    recent = []
     boundary = now.replace(second=0, microsecond=0)
     for tick in ticks:
         seen, event = utc(tick.observed_at), utc(tick.event_at)
         if not 0 <= (seen-event).total_seconds() <= 10:
             continue
+        recent.append((seen,event))
         if (now-event).total_seconds() <= 10:
             spot = tick.price
         minute = seen.replace(second=0, microsecond=0)
@@ -107,6 +110,8 @@ def snapshot(session, start, now, decide):
                     latest[c.symbol] = book
             except ValueError:
                 continue
+    session.info["bars"] = len(bars) if bars and bars[-1]["ts"] == boundary-MINUTE and bars[-1]["event"].second >= 50 else 0
+    session.info["ticks"] = recent
     return spot, score, list(latest.values())
 
 
@@ -139,13 +144,17 @@ def cycle(conn, market, now, calendar):
     day = now.astimezone(IST).date().isoformat()
     alert = None
     phase = "outside session"
-    prior = s["day"]
+    monitored = info.get("coverage", {}).get("day")
+    prior = s["day"] if s["position"] or s["pending"] else monitored or s["day"]
     if prior and prior in calendar:
         opening, close = session_bounds(prior, calendar)
         if now >= close and not conn.scalar(select(reports.c.day).where(reports.c.day == prior)):
             if s["position"] or s["pending"]:
                 broker.step(close, opening, close, [], control="pause")
-            conn.execute(reports.insert().values(day=prior, summary=summary(conn, prior)))
+            report = summary(conn, prior)
+            if monitored == prior:
+                report["coverage"] = info["coverage"]
+            conn.execute(reports.insert().values(day=prior, summary=report))
             s = broker.state
     if s["position"] and (prior != day or prior not in calendar or now >= session_bounds(prior, calendar)[1]):
         mode, alert = "emergency", "Unresolved session exit: reconciliation required"
@@ -154,24 +163,31 @@ def cycle(conn, market, now, calendar):
         if start <= now < end:
             phase = "session open"
             minute = now.isoformat(timespec="minutes")
-            decide = mode == "run" and info.get("minute") != minute
-            if decide or s["position"] or s["pending"]:
-                with Session(market) as session:
-                    spot, score, books = snapshot(session, start, now, decide)
+            decide = info.get("minute") != minute or (mode == "run" and info["mode"] != "run")
+            with Session(market) as session:
+                spot, score, books = snapshot(session, start, now, decide)
+                check = assess(now, spot, books, session.info.get("ticks", []), broker.r.spread)
+                record_check(info, day, check)
+                if not check["ok"]:
+                    alert = "Check feed: " + ", ".join(k for k,v in check["checks"].items() if not v)
                 if decide:
-                    info["minute"] = minute
-                if not s["position"]:
-                    keys = {(b.expiry, b.strike, b.side) for b in books}
-                    books = [b for b in books if (b.expiry, b.strike,
-                             "PE" if b.side == "CE" else "CE") in keys]
-                if not spot or not books:
-                    alert = "Missing fresh market inputs"
+                    info["signal"] = session.info.get("signal", dict(at=now.isoformat(), score=None,
+                        bars=session.info.get("bars", 0)))
+            if decide:
+                info["minute"] = minute
+            if not s["position"]:
+                keys = {(b.expiry, b.strike, b.side) for b in books}
+                books = [b for b in books if (b.expiry, b.strike,
+                         "PE" if b.side == "CE" else "CE") in keys]
+            if not spot or not books:
+                alert = "Missing fresh market inputs"
+            if (decide and mode == "run") or s["position"] or s["pending"]:
                 broker.step(now, start, end, books, score=score, spot=spot,
+                            explanation=info.get("signal") if decide else None,
                             control="feed gap" if alert and not s["position"] and mode == "run" else mode)
-                if broker.state["unresolved"]:
-                    alert = "Missing executable exit quote"
-            elif mode == "run":
-                alert = info.get("alert")
+            if broker.state["unresolved"]:
+                alert = "Missing executable exit quote"
+
     elif not any(d > day for d in calendar):
         alert = "Calendar exhausted"
     if mode == "close" and not broker.state["position"] and not broker.state["pending"]:

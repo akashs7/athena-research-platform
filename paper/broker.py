@@ -98,7 +98,7 @@ class Broker:
             day=None, daily=0, trades=0, losses=0, locked=False,
             position=None, pending=None, unresolved=False)
 
-    def step(self, at, start, end, books, *, score=None, spot=None, control="run"):
+    def step(self, at, start, end, books, *, score=None, spot=None, control="run", explanation=None):
         if at.tzinfo is None or not start <= at <= end:
             raise ValueError("Outside session")
         stamp = at.astimezone(timezone.utc).isoformat(timespec="microseconds")
@@ -115,7 +115,7 @@ class Broker:
                 raise ValueError("Unresolved prior session: reconcile before continuing")
             s.update(day=day, daily=0, trades=0, losses=0, locked=False, pending=None)
         valid = {q.symbol: q for q in books if q.valid(at)}
-        details = dict(score=score, spot=spot)
+        details = dict(score=score, spot=spot, explanation=explanation)
         if control != "run" and not s["position"]:
             action, reason = ("CANCEL" if s["pending"] else "BLOCK"), control
             s["pending"] = None

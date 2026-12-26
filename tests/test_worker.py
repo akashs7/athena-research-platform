@@ -22,6 +22,7 @@ def setup(tmp_path, monkeypatch):
                   action="OPEN", reason="test", details={}, state=b.state))
 
     def feed(session, start, now, decide):
+        session.info["ticks"] = [(now-timedelta(seconds=i),now-timedelta(seconds=i)) for i in (4,1)]
         return 25000, .9 if decide else None, [
             Book("NIFTY25000"+side, side, DAY, 25000, 65, 5, 9950, 10000, 65, 65, now)
             for side in ("CE", "PE")]

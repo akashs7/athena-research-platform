@@ -91,7 +91,11 @@ def signal_at(session, at, bars, simulated):
         return None
     fv = technical_vector(pd.DataFrame(bars[-300:]), "NIFTY", at)
     model = SignalModel._default("NIFTY") if simulated else SignalModel.load(session, "NIFTY", as_of=at)
-    return model.score(fv).score
+    result = model.score(fv)
+    session.info["signal"] = dict(at=at.isoformat(), score=result.score,
+        model=result.snapshot_id, contributions=result.contributions,
+        rsi=fv.rsi, ema20=fv.ema20, ema50=fv.ema50, adx=fv.adx)
+    return result.score
 
 
 def replay(session, day, calendar, source, *, simulated=False):

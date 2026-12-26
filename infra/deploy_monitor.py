@@ -26,7 +26,7 @@ with tarfile.open(fileobj=payload, mode="w:gz") as archive:
     info.mode, info.size = 0o600, len(digest)
     archive.addfile(info, io.BytesIO(digest))
     archive.add(root/"monitor/controls.sql", "controls.sql")
-    for name in ("app.py", "index.html", "login.html", "Dockerfile"):
+    for name in ("app.py", "analytics.py", "index.html", "login.html", "Dockerfile"):
         archive.add(root/"monitor"/name, "src/"+name)
     archive.add(root/"monitor/compose.yaml", "compose.yaml")
     for name in ("bootstrap.py", "broker.py", "fees.py"):

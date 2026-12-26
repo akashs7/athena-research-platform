@@ -6,6 +6,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg2
+if __package__:
+    from .analytics import performance
+else:
+    from analytics import performance
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
@@ -91,7 +95,10 @@ def portfolio():
                 cur.execute("""SELECT at, action, details, reason FROM public.forward_ledger
                                WHERE action IN ('BUY','SELL') ORDER BY at DESC LIMIT 50""")
                 fills = cur.fetchall()
-                cur.execute("""SELECT at, action, reason FROM public.forward_ledger
+                cur.execute("""SELECT at,action,details FROM public.forward_ledger
+                               WHERE action IN ('BUY','SELL') ORDER BY at""")
+                stats = performance(cur)
+                cur.execute("""SELECT at, action, reason, details FROM public.forward_ledger
                                ORDER BY at DESC LIMIT 8""")
                 decisions = cur.fetchall()
                 cur.execute("SELECT info FROM paper_worker WHERE id=1")
@@ -121,7 +128,7 @@ def portfolio():
     except psycopg2.Error:
         raise HTTPException(503, "Paper ledger unavailable") from None
     at, state = last
-    return dict(at=at, state=state, fills=fills, decisions=decisions, worker=worker, report=report,
+    return dict(at=at, state=state, fills=fills, decisions=decisions, worker=worker, report=report, stats=stats,
                 history=history, fees=fees, drawdown=drawdown, curve=curve)
 """One operator, opaque sessions held only in the single web process."""
 import hashlib

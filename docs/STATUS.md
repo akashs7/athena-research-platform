@@ -11,6 +11,15 @@ the source of truth for "where are we" rather than re-deriving it from chat
 history. See [README.md](../README.md) for setup/usage and
 [ARCHITECTURE.md](./ARCHITECTURE.md) for design rationale.
 
+## Phase A/B — 2026-12-26
+
+77 tests passed. Calendar extended per NSE/FAOP/78112; no special session
+assumed for October 29. Paused monitoring checks index cadence and paired
+depth, records outage episodes and emits post-close summaries. The dashboard
+shows indicator contributions and closed-trade analytics. Still pending:
+validate real quote units, compare first real replay with forward observations,
+and observe the first automatic report. No simulated results count as performance.
+
 ## M5 authentication — 2026-12-26
 
 Owner confirmed successful Cloudflare Access sign-in to the deployed dashboard.
@@ -54,7 +63,8 @@ Home server: athena_market migrated to 0001 (10 application tables).
 ORM insert/read/rollback and Alembic drift check passed. Initial compressed
 backups of market, paper and research restored in scratch databases.
 Daily 22:00 IST same-host backups configured with 30-day retention.
-First scheduled run not yet observed. The initial host permission failure
+Scheduled dumps confirmed Dec 25 at 16:30 UTC for all three databases.
+Fresh Dec 26 backups restored into scratch databases. The initial host permission failure
 left an empty restore_test_athena_market_* database; subsequent tests used
 container-side reads and removed their temporary databases.
 
@@ -66,7 +76,7 @@ Home-server recorder deployed in standby. Verified PostgreSQL reads, Groww
 login and NIFTY CE/PE discovery with mock mode disabled. First allowed
 session: Dec 28, 09:15 IST. M2.2 remains open for actual quote capture,
 price units, timestamp freshness and repeat replay of a full session.
-The calendar stops after Dec 31. No live P&L.
+The calendar now covers regular sessions through December 2027. No live P&L.
 
 ## M1 evidence — 2026-12-25
 

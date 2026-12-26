@@ -219,9 +219,23 @@ tables via init_db. Use one recorder per database. It tracks the nearest three
 strikes of the nearest expiry and keeps prior subscriptions. Repeat
 `--retain SYMBOL` for contracts to restore after restarting.
 
-[Session allowlist](config/sessions.json) covers Dec 28–31, 2026 only.
-Maintain it from the [NSE F&O calendar](https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf)
-and special-session notices. Times are IST; unlisted dates are blocked.
+[Session allowlist](config/sessions.json) covers Dec 28–31, 2026 and 251
+regular sessions in 2027 per [NSE/FAOP/78112](https://nsearchives.nseindia.com/content/circulars/FAOP78112.pdf).
+October 29 is excluded pending Muhurat hours. Check subsequent circulars
+for changes. Times are IST; unlisted dates are blocked.
+
+During each session the worker checks recent index cadence and freshness
+and looks for a liquid CE/PE pair within 100 points of spot, even when paused.
+Feed checks measure recorded observations, not the transport connection.
+They cannot independently confirm price units or activate trading.
+The signal panel uses completed sampled bars and displays signed contributions
+before tanh, not probabilities. Readiness and signal panels show the worker's
+latest check; the date selector controls the historical chart and depth table.
+
+The portfolio aggregates completed forward trades by option side and entry hour.
+Missing ratios are undefined, not zero. After close the worker saves a report
+including failed-check episodes even for a monitored, paused session. Alerts
+appear on the dashboard and in worker logs, not external messaging services.
 
 Replay reports minute checkpoints and counts of fresh paired quotes and
 scoreable minutes. Depth older than 10 seconds is rejected. Technical inputs

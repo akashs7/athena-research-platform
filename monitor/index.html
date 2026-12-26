@@ -13,6 +13,7 @@ button:disabled{opacity:.5;cursor:not-allowed}#controls button{margin:5px 3px}#c
 <p id="notice" role="status">Reading paper ledger…</p>
 <p id="summary"></p>
 <div id="balances" class="grid"></div>
+<section><h2>Closed trade performance</h2><p id="stats"></p><div class="scroll"><table><thead><tr><th>Side / entry hour</th><th>Trades</th><th>Net P&amp;L</th></tr></thead><tbody id="groups"></tbody></table></div></section>
 <section id="controls"><div class="row"><h2>Paper controls</h2><small id="guard">Checking worker</small></div>
 <p><button data-action="start" disabled>Start paper bot</button><button data-action="pause">Pause entries</button><button data-action="close">Close all</button><button data-action="emergency">Emergency stop</button></p>
 <small>Pause keeps exits active. Close all requests simulated exits. Emergency stop also locks the worker until server review.</small>
@@ -24,6 +25,9 @@ button:disabled{opacity:.5;cursor:not-allowed}#controls button{margin:5px 3px}#c
 <footer id="asof"></footer></div>
 <div id="marketPage"><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><select id="day"><option>Today</option></select> <button id="refresh">Refresh</button></div></div>
 <p id="error" role="alert"></p>
+<section style="margin-bottom:16px"><div class="row"><h2>Feed readiness</h2><span class="tag" id="readiness">Checking</span></div>
+<p id="checks"></p><small id="coverage"></small><p id="incident" role="alert" style="color:#963e22"></p></section>
+<section style="margin-bottom:16px"><h2>Signal explanation</h2><p id="signal"></p><small id="inputs"></small><div class="scroll"><table><thead><tr><th>Indicator</th><th>Contribution before scaling</th></tr></thead><tbody id="drivers"></tbody></table></div></section>
 <div class="grid">
 <article><small>Recorder</small><b id="worker">—</b><small id="pulse">Checking heartbeat</small></article>
 <article><small>Market database</small><b id="db">—</b><small>PostgreSQL · Market</small></article>
@@ -105,13 +109,32 @@ const local=t=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
 function addRow(id,cells){
  const tr=el(id).insertRow();for(const value of cells) tr.insertCell().textContent=value;
 }
+function intelligence(w,r){
+ const f=w.feed,c=w.coverage,s=w.signal;
+ const online=w.age>=0&&w.age<30, active=online&&w.phase==='session open';
+ const ok=active&&f?.ok;
+ put('readiness',!online?'Worker offline':!active?'Outside session':ok?'Checks passed':'Not ready');
+ el('readiness').className='tag'+(ok?'':' warn');
+ put('checks',f?'Last check '+local(f.at)+' IST · '+Object.entries(f.checks).map(([k,v])=>k+': '+(v?'pass':'fail')).join(' · '):'Waiting for the first market session. No simulated quotes are counted.');
+ put('coverage',c?c.day+' · '+c.passed+'/'+c.samples+' checks passed · '+c.incidents+' interruptions · '+f.pairs+' liquid pairs · Max index lag '+(f.max_lag==null?'—':f.max_lag.toFixed(2)+'s'):'Checks run while paused. Price units require manual verification.');
+ put('incident',!online?'Worker heartbeat is stale':w.alert||'');
+ el('drivers').replaceChildren();
+ const score=s?.score;
+ put('signal',!s?'Waiting for recorded index observations.':score==null?'Warm-up: '+s.bars+' of 50 continuous minutes':(Math.abs(score)<r.threshold?'Neutral':score>0?'Call bias':'Put bias')+' · Score '+score.toFixed(3)+' · Threshold ±'+r.threshold+' · '+(s.model?'Model '+s.model:'Equal weights'));
+ put('inputs',s?local(s.at)+' IST · '+(score==null?'No score available':[['RSI',s.rsi],['EMA 20',s.ema20],['EMA 50',s.ema50],['ADX',s.adx]].map(([k,v])=>k+' '+(v?.toFixed(2)??'—')).join(' · '))+' · Signal only, not an order':'Only available indicators contribute.');
+ for(const [name,n] of Object.entries(s?.contributions||{}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])))addRow('drivers',[name.replaceAll('_',' '),(n>0?'+':'')+n.toFixed(5)]);
+}
 async function paper(){
- if(el('portfolio').hidden)return;
  try{
  const res=await api('/api/paper',{cache:'no-store',signal:AbortSignal.timeout(10000)});
  if(!res.ok)throw Error();
  const data=await res.json(),s=data.state,r=s.config.rules,p=s.position;
  const w=data.worker,mode={pause:'Paused',run:'Enabled',emergency:'Emergency stop',close:'Closing positions'}[w.mode];
+ intelligence(w,r);
+ const stat=data.stats,number=n=>n==null?'—':n.toFixed(2);
+ put('stats',stat.trades?stat.trades+' trades · Wins '+number(stat.win_rate)+'% · Profit factor '+number(stat.profit_factor)+' · Avg win/loss '+number(stat.payoff)+' · Expectancy '+money(stat.expectancy)+' · Avg hold '+number(stat.minutes)+' min · Longest loss streak '+stat.loss_streak:'No closed paper trades. Statistics will appear after the first exit.');
+ el('groups').replaceChildren();
+ for(const [group,item] of Object.entries(stat.groups))addRow('groups',[group,item.trades,money(item.net)]);
  const fresh=w.age>=0&&w.age<30;
  put('notice',[fresh?'Paper worker: '+mode:'Worker heartbeat missing or stale',fresh?w.phase:null,fresh?'Heartbeat '+w.age+'s ago':null,w.alert,s.locked?'Risk lockout':null,s.unresolved?'Unresolved position':null].filter(Boolean).join(' · '));
  el('notice').className='tag'+(!fresh||w.alert||s.locked||s.unresolved?' warn':'');
@@ -134,7 +157,7 @@ async function paper(){
  el('equity').innerHTML='<svg viewBox="0 0 1000 120" preserveAspectRatio="none" aria-label="Equity by successive valuation change"><path stroke="#00866a" fill="none" stroke-width="3" d="'+path+'"/></svg>';
  }
  const report=data.report?.[1];
- put('summary',report?'Last session '+data.report[0]+' · Net '+money(report.realised)+' · Fees '+money(report.fees)+' · Drawdown '+money(report.drawdown):'');
+ put('summary',report?'Last session '+data.report[0]+' · Net '+money(report.realised)+' · Fees '+money(report.fees)+' · Drawdown '+money(report.drawdown)+' · '+(report.actions.BUY||0)+' buys / '+(report.actions.SELL||0)+' sells · '+(report.coverage?.incidents??'—')+' feed interruptions'+(report.unresolved?' · Unresolved exposure':''):'');
  el('balances').replaceChildren();
  for(const [label,value] of [['Available cash',s.cash],['Realised P&L',s.realised],['Unrealised P&L',s.unrealised],['Net equity',s.unrealised==null?null:r.capital+s.realised+s.unrealised]]){
  const card=document.createElement('article'),title=document.createElement('small'),amount=document.createElement('b');
@@ -144,16 +167,16 @@ async function paper(){
  el('fills').replaceChildren();el('noFills').hidden=!!data.fills.length;
  for(const [t,a,d] of data.fills)addRow('fills',[local(t),a,d.symbol,d.quantity,money(d.price),money(d.fee),money(d.pnl)]);
  el('decisions').replaceChildren();
- for(const [t,a,reason] of data.decisions)addRow('decisions',[local(t),a,reason]);
+ for(const [t,a,reason,detail] of data.decisions)addRow('decisions',[local(t),a,reason,detail.symbol||'',detail.score==null?'':'Score '+detail.score.toFixed(3)]);
  put('asof','Last ledger event: '+local(data.at)+' IST · Estimated charges · Refreshes every 15s');
- }catch{put('notice','Paper ledger unavailable. Any displayed balances are stale.')}
+ }catch{put('readiness','Unavailable');put('incident','Telemetry unavailable. Displayed data may be stale.');put('notice','Paper ledger unavailable. Any displayed balances are stale.')}
 }
 function route(){
  const show=location.hash==='#paper';
  el('marketPage').hidden=show;el('portfolio').hidden=!show;
  for(const id of ['marketTab','paperTab']){const active=(id==='paperTab')===show;
  el(id).style.background=active?'#126654':'#e3eaec';el(id).style.color=active?'white':'#203b44'}
- if(show)paper();
+ paper();
 }
 el('marketTab').onclick=()=>location.hash='market';el('paperTab').onclick=()=>location.hash='paper';
 window.addEventListener('hashchange',route);route();setInterval(paper,15000);
