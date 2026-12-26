@@ -1,47 +1,71 @@
-"""Merge recorded depth updates with minute decisions; no network calls."""
-from datetime import datetime
-from itertools import groupby
+"""Replay on the recorded worker clock or a nominal three-second clock."""
+from collections import deque
+from datetime import timedelta
 
 from sqlalchemy import select
 
-from data_platform.storage.models import InstrumentVersion, QuoteSample
-from paper.broker import Book, paise
-from research.replay import quality, replay, session_bounds, utc
+from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
+from paper.decision import advance, inputs
+from paper.readiness import assess
+from research.replay import session_bounds, utc
 
 
-def run_session(session, broker, day, calendar, source, *, fixture_score=None):
+def nominal_clock(start, end):
+    at = start
+    while at < end:
+        yield at, at.second == 0
+        at += timedelta(seconds=3)
+
+
+def frames(session, day, calendar, source, simulated, spread, clock=None):
+    start, end = session_bounds(day, calendar)
+    ticks = iter(session.scalars(select(IndexSample).where(
+        IndexSample.source == source, IndexSample.simulated == simulated,
+        IndexSample.observed_at >= start, IndexSample.observed_at < end
+    ).order_by(IndexSample.observed_at).execution_options(yield_per=512)))
+    quotes = iter(session.execute(select(QuoteSample, InstrumentVersion).join(InstrumentVersion).where(
+        QuoteSample.observed_at >= start, QuoteSample.observed_at < end,
+        QuoteSample.simulated == simulated, InstrumentVersion.source == source
+    ).order_by(QuoteSample.observed_at, QuoteSample.id).execution_options(yield_per=512)))
+    tick, row = next(ticks, None), next(quotes, None)
+    history, recent, depth = [], deque(), deque()
+    previous = None
+    for now, decide in nominal_clock(start, end) if clock is None else clock:
+        if not start <= now < end or (previous and now <= previous):
+            raise ValueError("Invalid replay clock")
+        previous = now
+        cutoff = now - timedelta(seconds=10)
+        while tick and utc(tick.observed_at) <= now:
+            history.append(tick)
+            recent.append(tick)
+            tick = next(ticks, None)
+        while recent and utc(recent[0].observed_at) < cutoff:
+            recent.popleft()
+        while row and utc(row[0].observed_at) <= now:
+            depth.append(row)
+            row = next(quotes, None)
+        while depth and utc(depth[0][0].observed_at) < cutoff:
+            depth.popleft()
+        spot, score, books = inputs(session, now, decide, history if decide else recent,
+                                    depth, simulated)
+        check = assess(now, spot, books, session.info["ticks"], spread)
+        yield now, decide, spot, score, books, check
+
+
+def run_session(session, broker, day, calendar, source, *, fixture_score=None,
+                clock=None, observe=None):
     simulated = broker.config["simulated"]
     if fixture_score is not None and not simulated:
         raise ValueError("Scripted signals require synthetic inputs")
     start, end = session_bounds(day, calendar)
-    signals = iter(replay(session, day, calendar, source, simulated=simulated))
-    sql = select(QuoteSample, InstrumentVersion).join(InstrumentVersion).where(
-        QuoteSample.observed_at >= start, QuoteSample.observed_at < end,
-        QuoteSample.simulated == simulated, InstrumentVersion.source == source
-    ).order_by(QuoteSample.observed_at, QuoteSample.id)
-    batches = iter(groupby(session.execute(sql), key=lambda row: utc(row[0].observed_at)))
-    batch = next(batches, None)
-    latest = {}
-    for signal in signals:
-        at = datetime.fromisoformat(signal["at"])
-        while batch and batch[0] <= at:
-            seen, rows = batch
-            for q, c in rows:
-                latest.pop(c.symbol, None)
-                if quality(q, seen) == "ok":
-                    latest[c.symbol] = Book(c.symbol, c.side, c.expiry, c.strike, c.lot,
-                                            paise(c.tick), paise(q.bid), paise(q.ask),
-                                            q.bid_size, q.ask_size, utc(q.event_at))
-            if seen < at and (broker.state["pending"] or broker.state["position"]):
-                broker.step(seen, start, end, latest.values())
-            batch = next(batches, None)
-        score = signal["score"]
+    for now, decide, spot, score, books, check in frames(
+            session, day, calendar, source, simulated, broker.r.spread, clock):
+        if observe:
+            observe(now, decide, spot, score, books, check)
         if fixture_score is not None and score is not None:
             score = fixture_score
-        books = latest.values()
-        if not (broker.state["pending"] or broker.state["position"]):
-            books = [q for q in books if (q.expiry, q.strike) in signal["pairs"]]
-        broker.step(at, start, end, books, spot=signal["spot"],
-                    score=score if signal["pairs"] else None)
-    broker.step(end, start, end, [])
+        advance(broker, now, start, end, books, spot, score, check, decide, "run",
+                session.info.get("signal"))
+    if broker.state["position"] or broker.state["pending"]:
+        broker.step(end, start, end, [], control="pause")
     return broker.state

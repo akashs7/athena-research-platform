@@ -21,7 +21,7 @@ with tarfile.open(fileobj=payload, mode="w:gz") as archive:
         archive.addfile(info, io.BytesIO(value))
     for pattern in ("config/settings.py", "config/sessions.json", "data_platform/groww_client.py",
                     "data_platform/features/*.py", "data_platform/storage/*.py",
-                    "research/*.py", "scripts/nifty_session.py", "scripts/recorder_service.py"):
+                    "research/*.py", "paper/*.py", "scripts/nifty_session.py", "scripts/recorder_service.py"):
         for p in root.glob(pattern):
             archive.add(p, "src/" + p.relative_to(root).as_posix())
     archive.add(root / "infra/Dockerfile.recorder", "src/Dockerfile")

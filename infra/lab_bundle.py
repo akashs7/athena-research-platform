@@ -1,0 +1,13 @@
+"""Explicit allowlist for the dashboard image. Never send local settings or ledgers."""
+from pathlib import Path
+
+
+def add_lab(archive, folder):
+    root = Path(__file__).resolve().parents[1]
+    archive.add(root/"monitor/lab.py", folder+"/lab.py")
+    for pattern in ("config/settings.py", "data_platform/storage/models.py",
+                    "data_platform/features/technical.py", "data_platform/features/pipeline.py",
+                    "research/indicators.py", "research/signal_model.py", "research/replay.py",
+                    "paper/broker.py", "paper/fees.py", "paper/decision.py",
+                    "paper/readiness.py", "paper/replay.py"):
+        archive.add(root/pattern, folder+"/runtime/"+pattern)

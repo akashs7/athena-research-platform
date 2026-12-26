@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 
 from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
 from paper.readiness import assess, record_check
-from paper.broker import Book, Broker, Rules, events, paise
-from research.replay import IST, MINUTE, quality, session_bounds, signal_at, utc
+from paper.broker import Broker, Rules, events
+from paper.decision import inputs, advance, observation
+from research.replay import IST, session_bounds
 
 ACCOUNT = "nifty-forward"
 schema = MetaData()
@@ -24,6 +25,10 @@ commands = Table("paper_commands", schema, Column("seq", Integer, primary_key=Tr
                  Column("command", String(20), nullable=False), Column("result", String(80)))
 reports = Table("paper_reports", schema, Column("day", String(10), primary_key=True),
                 Column("summary", JSON, nullable=False))
+observations = Table("paper_observations", schema,
+                     Column("day", String(10), primary_key=True),
+                     Column("at", String(40), primary_key=True),
+                     Column("sample", JSON, nullable=False))
 ACTIONS = ("start", "pause", "close", "emergency", "reset")
 
 
@@ -70,49 +75,13 @@ def control(conn, mode, exposed):
 def snapshot(session, start, now, decide):
     ticks = session.scalars(select(IndexSample).where(
         IndexSample.source == "groww", IndexSample.simulated.is_(False),
-        IndexSample.observed_at.between(start if decide else now-timedelta(seconds=10), now)
+        IndexSample.observed_at.between(start if decide else max(start, now-timedelta(seconds=10)), now)
     ).order_by(IndexSample.observed_at))
-    bars, spot = [], None
-    recent = []
-    boundary = now.replace(second=0, microsecond=0)
-    for tick in ticks:
-        seen, event = utc(tick.observed_at), utc(tick.event_at)
-        if not 0 <= (seen-event).total_seconds() <= 10:
-            continue
-        recent.append((seen,event))
-        if (now-event).total_seconds() <= 10:
-            spot = tick.price
-        minute = seen.replace(second=0, microsecond=0)
-        if not decide or minute >= boundary or event < minute:
-            continue
-        if not bars or bars[-1]["ts"] != minute:
-            if bars and (minute-bars[-1]["ts"] != MINUTE or bars[-1]["event"].second < 50):
-                bars.clear()
-            bars.append(dict(ts=minute, open=tick.price, high=tick.price, low=tick.price, volume=0))
-        bar = bars[-1]
-        bar.update(close=tick.price, high=max(tick.price, bar["high"]),
-                   low=min(tick.price, bar["low"]), event=event)
-    score = None
-    if bars and bars[-1]["ts"] == boundary-MINUTE and bars[-1]["event"].second >= 50:
-        score = signal_at(session, now, bars, False)
-    latest = {}
     rows = session.execute(select(QuoteSample, InstrumentVersion).join(InstrumentVersion).where(
         InstrumentVersion.source == "groww", QuoteSample.simulated.is_(False),
         QuoteSample.observed_at.between(max(start, now-timedelta(seconds=10)), now)
     ).order_by(QuoteSample.observed_at, QuoteSample.id))
-    for q, c in rows:
-        latest.pop(c.symbol, None)
-        if quality(q, now) == "ok":
-            try:
-                book = Book(c.symbol, c.side, c.expiry, c.strike, c.lot, paise(c.tick),
-                            paise(q.bid), paise(q.ask), q.bid_size, q.ask_size, utc(q.event_at))
-                if book.valid(now):
-                    latest[c.symbol] = book
-            except ValueError:
-                continue
-    session.info["bars"] = len(bars) if bars and bars[-1]["ts"] == boundary-MINUTE and bars[-1]["event"].second >= 50 else 0
-    session.info["ticks"] = recent
-    return spot, score, list(latest.values())
+    return inputs(session, now, decide, ticks, rows, False)
 
 
 def summary(conn, day):
@@ -175,16 +144,11 @@ def cycle(conn, market, now, calendar):
                         bars=session.info.get("bars", 0)))
             if decide:
                 info["minute"] = minute
-            if not s["position"]:
-                keys = {(b.expiry, b.strike, b.side) for b in books}
-                books = [b for b in books if (b.expiry, b.strike,
-                         "PE" if b.side == "CE" else "CE") in keys]
+            conn.execute(observations.insert().values(day=day, at=now.isoformat(timespec="microseconds"),
+                sample=dict(mode=mode, **observation(decide, spot, score, books, check))))
             if not spot or not books:
                 alert = "Missing fresh market inputs"
-            if (decide and mode == "run") or s["position"] or s["pending"]:
-                broker.step(now, start, end, books, score=score, spot=spot,
-                            explanation=info.get("signal") if decide else None,
-                            control="feed gap" if alert and not s["position"] and mode == "run" else mode)
+            advance(broker, now, start, end, books, spot, score, check, decide, mode, info.get("signal"))
             if broker.state["unresolved"]:
                 alert = "Missing executable exit quote"
 

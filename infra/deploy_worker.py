@@ -4,11 +4,13 @@ import subprocess
 import tarfile
 from pathlib import Path
 from threading import Thread
+from lab_bundle import add_lab
 
 root = Path(__file__).resolve().parents[1]
 payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
-    for pattern in ("paper/broker.py", "paper/fees.py", "paper/worker.py", "paper/readiness.py",
+    add_lab(archive, "web")
+    for pattern in ("paper/*.py",
                     "research/*.py", "data_platform/storage/*.py", "data_platform/features/*.py",
                     "config/settings.py", "config/sessions.json"):
         for p in root.glob(pattern):
@@ -22,7 +24,7 @@ remote = r"""
 set -euo pipefail
 umask 077
 cd "$HOME/athena-postgres"
-mkdir -p worker
+mkdir -p worker/reports
 cd worker
 tar -xzf -
 echo 'Checking scheduled backup evidence'
@@ -46,7 +48,7 @@ SELECT info FROM paper_worker;
 SELECT has_table_privilege('athena_monitor','paper_commands','INSERT') AS dashboard_can_command;
 SQL
 echo '[2/3] Updating dashboard'
-cp web/* ../monitor/src/
+cp -R web/. ../monitor/src/
 cd ../monitor
 docker compose --progress plain build web
 docker compose up -d --wait --wait-timeout 90 web

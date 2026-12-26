@@ -31,7 +31,8 @@ def sample(db, minute, side="CE", simulated=True, tick=.05):
     book = dict(tsInMillis=str(ts), buyBook={"1": dict(price=90, qty=65)},
                 sellBook={"1": dict(price=91, qty=130)})
     store(db, terms, at, book, simulated=simulated)
-    store_index(db, "fixture", at, dict(tsInMillis=ts, value=25000+minute), simulated=simulated)
+    store_index(db, "fixture", at-timedelta(seconds=3), dict(tsInMillis=ts-3000, value=25000+minute%80), simulated=simulated)
+    store_index(db, "fixture", at, dict(tsInMillis=ts, value=25000+minute%80), simulated=simulated)
 
 
 def test_replay_full_session_and_gap(db):
@@ -44,8 +45,8 @@ def test_replay_full_session_and_gap(db):
         return list(replay(db, DAY, CAL, "fixture", simulated=True))
     first = run()
     assert len(first) == 375
-    assert first[109]["score"] is not None
-    assert not first[110]["pairs"] and first[110]["score"] is None
+    assert first[110]["score"] is not None
+    assert not first[111]["pairs"] and first[111]["score"] is None
     assert not any(r["eligible"] for r in first)
     sample(db, 376)
     assert first == run()
@@ -114,6 +115,6 @@ def test_live_path_rejects_gap_and_future_change(db):
         if minute != 50:
             sample(db, minute, "PE", simulated=False)
     before = list(replay(db, DAY, CAL, "fixture"))
-    assert before[49]["eligible"] and not before[50]["eligible"]
+    assert before[50]["eligible"] and not before[51]["eligible"]
     sample(db, 51, simulated=False)
-    assert before[:51] == list(replay(db, DAY, CAL, "fixture"))[:51]
+    assert before[:52] == list(replay(db, DAY, CAL, "fixture"))[:52]

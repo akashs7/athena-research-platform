@@ -99,46 +99,17 @@ def signal_at(session, at, bars, simulated):
 
 
 def replay(session, day, calendar, source, *, simulated=False):
-    """One decision checkpoint per minute. A missing side blocks the pair."""
+    """Diagnostics at worker minute boundaries, before any paper fills."""
+    from paper.broker import Rules
+    from paper.readiness import paired_books
+    from paper.replay import frames
+
+    spread = Rules().spread
     start, end = session_bounds(day, calendar)
-    stmt = select(QuoteSample, InstrumentVersion).join(InstrumentVersion).where(
-        QuoteSample.observed_at >= start, QuoteSample.observed_at < end,
-        QuoteSample.simulated == simulated, InstrumentVersion.source == source,
-    ).order_by(QuoteSample.observed_at, QuoteSample.id)
-    ticks = iter(session.scalars(select(IndexSample).where(
-        IndexSample.source == source, IndexSample.simulated == simulated,
-        IndexSample.observed_at >= start, IndexSample.observed_at < end,
-    ).order_by(IndexSample.observed_at)))
-    tick = next(ticks, None)
-    bars = []
-    rows = iter(session.execute(stmt))
-    row = next(rows, None)
-    at = start + MINUTE - timedelta(microseconds=1)
-    while at < end:
-        prices = []
-        last_event = None
-        while tick and utc(tick.observed_at) <= at:
-            if utc(tick.event_at) > at - MINUTE:
-                prices.append(tick.price)
-                last_event = utc(tick.event_at)
-            tick = next(ticks, None)
-        if prices and (at - last_event).total_seconds() <= 10:
-            bars.append(dict(ts=at.replace(second=0, microsecond=0), open=prices[0],
-                             high=max(prices), low=min(prices), close=prices[-1], volume=0))
-        else:
-            bars.clear()
-        books = {}
-        while row and utc(row[0].observed_at) <= at:
-            quote, contract = row
-            books[contract.symbol] = (contract, quote)
-            row = next(rows, None)
-        states = {k: quality(q, at) for k, (_, q) in books.items()}
-        sides = {(c.expiry, c.strike, c.side) for c, q in books.values()
-                 if states[c.symbol] == "ok" and c.expiry >= day}
-        pairs = sorted((exp, strike) for exp, strike, side in sides
-                       if side == "CE" and (exp, strike, "PE") in sides)
-        score = signal_at(session, at, bars, simulated) if pairs else None
-        yield dict(at=at.isoformat(), simulated=simulated, quality=states, pairs=pairs,
-                   spot=bars[-1]["close"] if bars else None,
-                   score=score, eligible=bool(not simulated and pairs and score is not None))
-        at += MINUTE
+    clock = ((start + i * MINUTE, True) for i in range((end-start)//MINUTE))
+    for at, _, spot, score, books, check in frames(session, day, calendar, source,
+                                                  simulated, spread, clock):
+        pairs = sorted({(b.expiry, b.strike) for b in paired_books(at, spot, books, spread)})
+        yield dict(at=at.isoformat(), simulated=simulated, quality=session.info["quality"],
+                   pairs=pairs, spot=spot, checks=check["checks"], score=score if pairs else None,
+                   eligible=bool(not simulated and check["ok"] and score is not None))

@@ -20,7 +20,7 @@ def fixture(session):
     calendar = {day: ["09:15", "10:30"]}
     start, _ = session_bounds(day, calendar)
     for minute in range(75):
-        for second in (3, 57):
+        for second in range(0, 60, 3):
             at = start + timedelta(minutes=minute, seconds=second)
             ms = int(at.timestamp()*1000)
             store_index(session, "fixture", at, dict(tsInMillis=ms, value=25000+minute),

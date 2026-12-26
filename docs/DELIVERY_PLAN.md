@@ -2,7 +2,24 @@
 
 **First release:** run a NIFTY intraday long-option paper bot on the home server with ₹1,00,000 virtual cash. From a phone or laptop, see why it traded or waited, inspect net results, and stop it safely. Closing the browser must not stop the worker. The paper deployment must have no broker order path.
 
-**Start here:** verify quote access and begin recording real contracts before building the full UI. The [status tracker](STATUS.md) reports blocked Groww options-chain access. Check individual contract quotes separately: a full chain is not required for a price-only baseline if contract discovery and reliable bid/ask quotes work. Index history alone cannot establish option P&L.
+**Status as of 26 December 2026:** [Phase A and B updates](STATUS.md)
+are deployed. Checkboxes record implementation, not live-market acceptance.
+M1/M2 await a real session. M3/M4 passed fixture tests; M5 requires phone
+acceptance. M6 backup and restore checks passed; recovery drills and the
+unattended session remain open. M7 has not begun and M8 is disabled.
+
+**Replay and validation (26 December)**
+
+- [x] Share point-in-time inputs, paired liquidity, cadence and pending-order checks between worker and replay.
+- [x] Capture the worker clock while paused and deploy the automatic two-run post-close audit.
+- [ ] Review the first real [validation report](STATUS.md), including missed cycles, quote units and any differences, before enabling paper entries.
+
+**Research Lab (Phase C)**
+
+- [x] Build a historical backtesting view with explicit dataset provenance.
+- [x] Compare versioned strategies on the same eligible observations.
+- [x] Add configurable research parameters isolated from the forward account.
+- [ ] Inspect first real recording against the post-close audit. Account for nominal vs observed clock differences.
 
 ## Milestone sequence
 
@@ -41,8 +58,8 @@
 
 - [x] 3.1 Version one baseline: bullish → consider buying a call, bearish → consider buying a put, otherwise wait. Specify thresholds, expiry, strike, spread limits, holding period and closing cutoff before testing.
 - [x] 3.2 Set configurable premium, lot, open-position, daily loss and trade-count limits. Start paper tests with at most one lot and one position. Reject missing limits or an unaffordable minimum lot. No short options, futures or overnight entries.
-- [ ] 3.3 Simulate buys at the next eligible ask and exits at the next eligible bid. Model latency, available size, slippage and dated fees. Never invent an exit when quotes disappear; flag unresolved exposure.
-- [ ] 3.4 Persist decisions, rejection reasons, orders, fills, cash and positions. Separate realised and unrealised P&L. Use the same strategy and risk checks for replay and forward simulation.
+- [x] 3.3 Simulate buys at the next eligible ask and exits at the next eligible bid. Model latency, available size, slippage and dated fees. Never invent an exit when quotes disappear; flag unresolved exposure.
+- [x] 3.4 Persist decisions, rejection reasons, orders, fills, cash and positions. Separate realised and unrealised P&L. Use the same strategy and risk checks for replay and forward simulation.
 
 **Exit:** reconcile a hand-calculated round trip including fees. Test no-trade, insufficient cash, stale data, day-end exit, missing exit quote and daily lockout. Replay real contracts before claiming option results.
 
@@ -50,8 +67,8 @@
 
 - [x] 4.1 Implement a single active worker, heartbeat, exchange-session scheduling and durable command IDs. Default to paused on first boot.
 - [x] 4.2 Define controls: pause blocks entries but manages exits; close-all requests simulated exits; emergency stop also cancels pending entries and latches the lockout until reviewed.
-- [ ] 4.3 Restore positions and risk counters after restart. Block new entries on feed loss, inconsistent state or database failure. Alert on stale data and unconfirmed exits.
-- [ ] 4.4 Generate a daily summary of decisions, skipped trades, fills, costs, drawdown, open exposure and incidents.
+- [x] 4.3 Restore positions and risk counters after restart. Block new entries on feed loss, inconsistent state or database failure. Alert on stale data and unconfirmed exits.
+- [x] 4.4 Generate a daily summary of decisions, skipped trades, fills, costs, drawdown, open exposure and incidents.
 
 **Exit:** interrupt the worker mid-position, restart and replay a duplicate command. Verify no duplicate fills, no reset of risk limits and no silent loss of exposure.
 
@@ -67,7 +84,7 @@
 ## M6 — Deploy and accept v1
 
 - [ ] 6.1 Package UI, API, worker and PostgreSQL in Docker Compose with persistent volumes, private networking, secrets outside Git, health checks and bounded logs.
-- [ ] 6.2 Verify port 3100 is free and reachable from the existing tunnel connector. Use loopback for a host connector or a private Docker network for a container connector. Protect athena.s7labs.dev with Cloudflare Access before routing UI and API. Do not publish database or worker ports.
+- [x] 6.2 Verify port 3100 is free and reachable from the existing tunnel connector. Use loopback for a host connector or a private Docker network for a container connector. Protect athena.s7labs.dev with Cloudflare Access before routing UI and API. Do not publish database or worker ports.
 - [ ] 6.3 Configure backups, test restore and document rollback. Measure memory and CPU alongside existing containers. Test network loss, reboot and missed heartbeat alerts.
 - [ ] 6.4 Run a full market session unattended. Compare the dashboard, ledger and daily report. Verify no live order capability and no unreported open position.
 

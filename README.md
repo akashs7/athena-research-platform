@@ -1,10 +1,9 @@
 # Athena Research Platform
 
 Athena researches whether technical, options-chain and sentiment signals
-predict market moves over the next 1–2 hours. It does not currently execute
-orders. The first trading release will simulate orders only.
+predict market moves over the next 1–2 hours. Orders are simulated only.
 
-## First trading release (planned)
+## Paper trading and research
 
 - **Market:** NIFTY intraday long calls and puts only. BANKNIFTY comes later.
 - **Account:** ₹1,00,000 virtual starting capital. Do not submit broker orders.
@@ -23,11 +22,12 @@ orders. The first trading release will simulate orders only.
   approval for each order initially. Restricted automation comes later,
   only after evaluation and explicit capital, quantity and loss limits.
 
-This repo currently implements **Part 1 (Data Platform)** plus a **monitoring
-dashboard**: ingestion from Groww's API (or simulated mock data), causal
-feature computation, and a Streamlit UI to sanity-check everything that's
-being collected. The Research Platform (backtesting, ML, LLM reasoning,
-paper-trading engine) is the next phase — see [Roadmap](#roadmap).
+The private FastAPI dashboard includes a market monitor, paper portfolio
+and [Research Lab](https://athena.s7labs.dev/#lab). Choose **Synthetic demo**
+to test the comparison without market data, or **Recorded NIFTY** to replay
+completed sessions from the recorder. Each experiment compares the weighted
+signal with an EMA baseline using separate virtual accounts. The demo is
+not evidence of trading performance. Streamlit remains available for diagnostics.
 
 See [docs/STATUS.md](docs/STATUS.md) for a living tracker of current
 status, remaining work, blockers, and alternatives under consideration.

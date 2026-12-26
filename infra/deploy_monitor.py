@@ -9,6 +9,7 @@ import sys
 import tarfile
 from pathlib import Path
 from threading import Thread
+from lab_bundle import add_lab
 
 root = Path(__file__).resolve().parents[1]
 key = root / "data" / "athena-operator.key"
@@ -21,6 +22,7 @@ if len(secret) < 32:
     raise ValueError("Invalid operator key")
 payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+    add_lab(archive, "src")
     digest = hashlib.sha256(secret.encode()).hexdigest().encode()
     info = tarfile.TarInfo("operator.sha256")
     info.mode, info.size = 0o600, len(digest)
@@ -62,7 +64,7 @@ ALTER ROLE athena_monitor PASSWORD '$(cat password)';
 ALTER ROLE athena_monitor SET default_transaction_read_only=on;
 GRANT CONNECT ON DATABASE athena_market TO athena_monitor;
 GRANT USAGE ON SCHEMA public TO athena_monitor;
-GRANT SELECT ON index_samples, quote_samples, instrument_versions TO athena_monitor;
+GRANT SELECT ON index_samples, quote_samples, instrument_versions, model_weight_snapshots TO athena_monitor;
 SELECT has_table_privilege('athena_monitor','quote_samples','INSERT') AS can_insert;
 SQL
 echo '[3/4] Initializing paper ledger without broker credentials'

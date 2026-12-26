@@ -1,13 +1,116 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Athena · Market monitor</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("athena-theme")||"dark"}catch{}</script>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#152c36;font:15px system-ui;font-variant-numeric:tabular-nums}
-header{background:#102e38;color:white}main,nav{width:min(1180px,93%);margin:auto}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{height:72px}strong{font-size:22px;letter-spacing:2px}strong span{color:#61dabd}h1{font-size:clamp(25px,4vw,34px);letter-spacing:-1px;margin:0}h2{font-size:17px;margin:0}small,label,footer{color:#57717c;font-size:13px}nav small{color:#b4d3d9}.title{margin:34px 0 22px}section,article{border:1px solid #dae2e5;background:white;border-radius:14px;padding:22px}section{margin-top:16px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}b{display:block;font-size:26px;margin:9px 0 6px}.tag{background:#dff5ee;color:#00674f;border-radius:20px;padding:5px 12px;font-size:13px}.warn{color:#a14b18;background:#fff0dc}button,select{border:1px solid #cad7dc;background:white;color:inherit;border-radius:8px;padding:10px;font:inherit;cursor:pointer}button{background:#126654;color:white;border:none}.empty{text-align:center;padding:56px 10px;color:#58727e}.empty svg{display:block;margin:0 auto 15px}.empty h2{color:#203b44;margin-bottom:6px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}td,th{padding:14px 10px;border-bottom:1px solid #e3ebef}th{color:#57717c;font-size:12px}td:first-child,th:first-child{text-align:left}footer{margin:20px 0 40px}#plot svg{width:100%;height:190px}#plot{margin-top:15px}#error{color:#963e22} @media(max-width:800px){.grid{grid-template-columns:1fr 1fr;gap:8px}article,section{padding:14px}b{font-size:21px}nav small{font-size:11px}strong{font-size:18px}}
-button:disabled{opacity:.5;cursor:not-allowed}#controls button{margin:5px 3px}#controls [data-action=emergency]{background:#a92b28}#controls [data-action=close]{background:#784412}#equity svg{width:100%;height:120px}#commandState{overflow-wrap:anywhere}section p{line-height:1.5}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0e1117;--panel:#191e29;--field:#10151e;--line:#303747;--ink:#f4f6fb;--muted:#a6b1c5;--accent:#ff696f;--mint:#48dbb4;--blue:#71b6ff;--purple:#b49aff;--amber:#ffc072;--hot:#ff646b;--shade:#ffffff05}
+:root[data-theme=light]{color-scheme:light;--bg:#f6f7fb;--panel:#fff;--field:#f1f3f8;--line:#dce1eb;--ink:#1c2436;--muted:#53637a;--accent:#c83148;--mint:#087758;--blue:#1666b4;--purple:#7350bf;--amber:#9a5700;--shade:#10163606}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,nav{width:min(1232px,93%);margin:auto}main{padding-bottom:48px}
+header{background:var(--panel);border-bottom:1px solid var(--line)}
+nav,.row,.brand,.tabs,.tools,.tabs button,.strategy{display:flex;align-items:center;gap:12px}
+.row{justify-content:space-between;flex-wrap:wrap}nav{min-height:78px;gap:clamp(15px,4vw,64px)}
+.brand{font-size:21px;font-weight:750;letter-spacing:3px;gap:9px}.owl{width:49px;height:49px}
+.tabs{gap:22px;align-self:stretch}.tools{margin-left:auto}
+button,select,input{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-height:42px}
+button,select{cursor:pointer}button{font-weight:600;font-size:14px;transition:background .15s,border-color .15s}button:hover:not(:disabled){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+button:disabled,select:disabled{opacity:.52;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.tabs button{border:0;border-radius:0;padding:0 3px;height:100%;background:none;color:var(--muted);gap:8px;white-space:nowrap}
+.tabs button[aria-current=page]{color:var(--accent);box-shadow:inset 0 -3px var(--accent)}
+.icon{width:19px;height:19px;flex:none;vertical-align:middle}#theme{padding:9px 11px}#logout{background:transparent;border:0;color:var(--muted)}
+.tools .tag{font-size:11px;font-weight:700;letter-spacing:1.3px;color:var(--amber)}
+.title{margin:31px 0 23px}h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,3vw,35px);line-height:1.2;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.25px;font-weight:650}
+h3{font-size:16px}p{margin:12px 0}p:empty{display:none}
+small,label,footer{color:var(--muted);font-size:13px}footer{margin:21px 0 30px}
+article,section{min-width:0;border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--panel)}
+section{margin-top:16px}section>p{color:var(--muted)}.grid,.pair,.analysis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+article{position:relative;overflow:hidden;--tone:var(--mint)}article:nth-child(2){--tone:var(--blue)}article:nth-child(3){--tone:var(--purple)}article:nth-child(4){--tone:var(--amber)}
+article>small:first-child{font-weight:600;font-size:14px}article b{display:block;font-size:27px;letter-spacing:-.6px;margin:6px 0 2px}
+article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background:color-mix(in srgb,currentColor 11%,transparent);padding:8px;width:36px;height:36px;border-radius:10px}
+.tag{display:inline-block;background:color-mix(in srgb,currentColor 10%,transparent);color:var(--mint);border-radius:7px;padding:5px 10px;font-size:13px;font-weight:550}
+.warn,#market:not(.active){color:var(--amber)}#error,#incident,[role=alert]{color:var(--accent)}
+.analysis{grid-template-columns:1.9fr 1fr;gap:16px}.analysis section{display:flex;flex-direction:column}.analysis section>small{line-height:1.65}
+#checks{margin:22px 0 16px}#coverage{padding-top:16px;border-top:1px solid var(--line)}
+#price{color:var(--mint)}#plot{flex:1;display:grid;align-items:center;min-height:215px}#plot svg,#labChart svg,#equity svg{width:100%;height:190px}#equity svg{height:135px}
+.empty{text-align:center;color:var(--muted);font-size:14px;padding:26px 0}.empty h2{color:var(--ink);margin:9px 0 4px;font-size:16px}
+#plot .empty svg{width:104px;height:64px}.empty svg{color:var(--blue)}
+.scroll{overflow:auto;margin-top:14px}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}td,th{padding:13px 12px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:12px;background:var(--field);font-weight:600}td:first-child,th:first-child{text-align:left}tbody tr:hover{background:var(--shade)}
+#controls button{margin:4px 6px 4px 0}#controls [data-action=emergency]{background:#b5223f;color:white}#controls [data-action=close]{color:var(--amber)}#commandState,#labStatus{overflow-wrap:anywhere}
+#compare,#refresh,form>button[type=submit],#controls [data-action=start]{background:var(--hot);color:#200e15;border:1px solid transparent}#compare:hover,#refresh:hover{background:#ff878b}
+.pair{grid-template-columns:1fr 1fr;margin:20px 0 24px}.strategy{padding:17px;border:1px solid color-mix(in srgb,var(--tone) 27%,var(--line));background:linear-gradient(110deg,color-mix(in srgb,var(--tone) 9%,var(--panel)),var(--panel));border-radius:11px;--tone:var(--mint);gap:16px}.strategy:last-child{--tone:var(--purple)}
+.strategy svg{width:60px;flex:none;color:var(--tone)}.strategy h3{color:var(--tone);margin-bottom:3px}
+#experiment{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 16px;align-items:end}
+#experiment label:first-child{grid-column:span 2}#experiment input,#experiment select{display:block;width:100%;margin-top:7px;height:44px;font-size:15px}
+#compare{grid-column:1/-1;justify-self:end;padding:12px 23px}#sourceNote{font-size:14px;color:var(--amber);margin:0 0 7px}#labStatus{color:var(--mint)}#rejections{font-size:13px}
+#comparison td:first-child{color:var(--mint)}#comparison tr+tr td:first-child{color:var(--purple)}
+@media(max-width:1040px){nav{flex-wrap:wrap;gap:0;padding-top:12px}.tabs{order:3;width:100%;height:53px}.analysis{grid-template-columns:1.5fr 1fr}article .icon{width:26px;height:26px;padding:4px;right:10px;top:12px}article{padding:15px}}
+@media(max-width:780px){.grid,#experiment{grid-template-columns:1fr 1fr}.analysis,.pair{grid-template-columns:1fr}.analysis{gap:0}.grid,.pair{gap:10px}section{padding:16px}.title{margin:23px 0 17px}.tabs{justify-content:space-between;gap:0}.tabs button{font-size:13px}.strategy svg{width:43px}.strategy{padding:13px}.tools{gap:5px}.tools button{padding:7px}#compare{width:100%}article b{font-size:21px}article small{font-size:12px}#sourceNote{margin-top:15px}}
+@media(max-width:520px){.tabs .icon,article .icon{display:none}.tabs button{font-size:12px;padding:0 2px}.brand{font-size:16px;gap:4px}.owl{width:38px;height:38px}.tools .tag{padding:4px 6px;font-size:10px}#logout{font-size:12px}#theme{padding:6px;min-height:34px}#day,#refresh{font-size:13px;padding:9px}.title label{display:none}#experiment{gap:12px}.title .tag{font-size:12px}article{padding:13px}article>small:first-child{font-size:12px}}
 </style>
-<header><nav><strong><span>Λ</span> ATHENA</strong><small>NIFTY &nbsp; / &nbsp; PAPER</small><button id="logout">Sign out</button></nav></header>
+<header><nav><div class="brand"><svg class="owl" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" aria-hidden="true">
+  <defs>
+    <linearGradient id="bronze" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#fff0bb"/><stop offset=".35" stop-color="#deb168"/>
+      <stop offset=".6" stop-color="#ffe1a0"/><stop offset="1" stop-color="#ae7235"/>
+    </linearGradient>
+    <pattern id="engraving" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(36)">
+      <path d="M0 0V4" stroke="#221b1c" stroke-width="1.6" opacity=".5"/>
+    </pattern>
+    <g id="wing">
+      <path fill="#b48245" d="M25 45L83 72 92 91 72 112Q30 107 25 45Z"/>
+      <path fill="url(#engraving)" d="M25 45L83 72 92 91 72 112Q30 107 25 45Z"/>
+      <path fill="#161b24" d="M31 49L84 70 91 86Q54 125 31 49Z"/>
+      <path fill="url(#bronze)" d="M37 54L84 75Q53 111 37 54Z"/>
+      <circle cx="59" cy="69" r="12" fill="#151923"/>
+      <circle cx="64" cy="67" r="3.7" fill="#fff3c6"/>
+      <path fill="#141923" d="M16 30L92 65 95 88 72 69 31 55Z"/>
+      <path fill="url(#bronze)" d="M5 19Q56 34 91 60L94 79Q76 61 46 53Q21 46 5 19Z"/>
+      <path fill="#fff0bd" d="M5 19Q55 33 91 60Q52 40 20 32Z"/>
+      <path fill="#a77237" d="M16 34Q39 48 67 54L91 75Q78 62 46 53Q28 48 16 34Z"/>
+      <path fill="url(#bronze)" d="M31 92Q48 110 68 115L87 105 75 122Q47 122 31 92Z"/>
+      <path stroke="#e1b16d" stroke-width="3" d="M58 119V142M73 126V155M87 114V165"/>
+      <path fill="url(#bronze)" d="M54 123H62V135H54ZM69 132H77V148H69ZM83 121H91V152H83Z"/>
+    </g>
+  </defs>
+  <path fill="#131821" stroke="#131821" stroke-width="5" stroke-linejoin="round" d="M100 4L112 25 148 34 193 21 182 87Q175 148 100 195Q25 148 18 87L7 21 52 34 88 25Z"/>
+  <path fill="none" stroke="url(#bronze)" stroke-width="6" d="M84 28L55 35M116 28L145 35M16 40L22 86Q28 148 100 191Q172 148 178 86L184 40"/>
+  <use href="#wing"/><use href="#wing" transform="translate(200 0) scale(-1 1)"/>
+  <path fill="url(#bronze)" d="M100 2L117 41 104 34 103 82 114 91 100 115 86 91 97 82 96 34 83 41Z"/>
+  <path fill="#ae753c" d="M100 2L117 41 100 30ZM100 86L114 91 100 115Z"/>
+  <path fill="#f6d590" d="M97 120L100 125 103 120V175L100 181 97 175Z"/>
+</svg>ATHENA</div>
+<div class="tabs"><button id="marketTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Market monitor</button><button id="paperTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M11 12v2h2v-2"/></svg>Paper portfolio</button><button id="labTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6 M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3 M8 14h8"/></svg>Research Lab</button></div>
+<div class="tools"><span class="tag">PAPER</span><button id="theme" aria-label="Toggle light and dark theme" title="Change theme"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0"/></svg></button><button id="logout">Sign out</button></div></nav></header>
 <main>
-<div style="margin-top:22px"><button id="marketTab">Market monitor</button> <button id="paperTab">Paper portfolio</button></div>
+<div id="labPage" hidden>
+<div class="row title"><h1>Research Lab</h1><span class="tag">Replay only · Isolated from paper trading</span></div>
+<section>
+<div class="row"><h2>Compare strategies</h2><small>₹1,00,000 virtual capital per strategy and session</small></div>
+<div class="pair">
+<div class="strategy"><svg viewBox="0 0 64 52" aria-hidden="true" fill="currentColor"><path opacity=".25" d="m2 28 30 13 30-13v8L32 50 2 36Z"/><path opacity=".6" d="m2 17 30 13 30-13v8L32 39 2 25Z"/><path d="M2 14 32 1l30 13-30 13Z"/></svg><div><h3>Weighted v1</h3><small>Combines indicators using the model available at each decision.</small></div></div>
+<div class="strategy"><svg viewBox="0 0 64 52" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M3 41C19 38 24 6 39 17S54 22 61 6"/><path opacity=".55" d="M3 22C18 18 29 49 45 34L61 21"/></svg><div><h3>EMA 20/50 v1</h3><small>Buys calls when the fast average leads and puts when it trails.</small></div></div>
+</div>
+<form id="experiment">
+<label>Dataset<select id="dataset"><option value="demo">Synthetic demo</option><option value="recorded">Recorded NIFTY</option></select></label>
+<label>First session<select id="fromDay" disabled></select></label><label>Last session<select id="toDay" disabled></select></label>
+<label>Weighted threshold<input id="threshold" type="number" min=".01" max="1" step=".01" value=".60" required></label>
+<label>Hold · min<input id="hold" type="number" min="1" max="240" value="90" required></label>
+<label>Max spread · ₹<input id="spread" type="number" min=".05" max="5" step=".05" value="1" required></label>
+<label>Stop · ₹<input id="stopLoss" type="number" min="10" max="500" value="250" required></label>
+<button id="compare">Run comparison</button>
+</form>
+<p id="sourceNote"></p><small>Same 3-second replay clock, 50 completed bars for warm-up, next executable quote, one tick of slippage per fill and estimated fees. All times IST.</small>
+</section>
+<p id="labStatus" role="status"></p>
+<div id="results" hidden>
+<section><div class="row"><h2 id="runTitle"></h2><button id="exportLab">Export JSON</button></div>
+<p id="runNote"></p><div class="scroll"><table><thead><tr><th>Strategy</th><th>Closed trades</th><th>Win rate</th><th>Fees</th><th>Closed net</th><th>Worst daily drawdown</th></tr></thead><tbody id="comparison"></tbody></table></div></section>
+<section><div class="row"><h2>Session detail</h2><select aria-label="Inspect session" id="inspectDay"></select></div>
+<p id="qualityNote"></p><div id="labChart"></div><small id="curveNote"></small>
+<p id="rejections"></p></section>
+<section><h2>Simulated fills</h2><div class="scroll"><table><thead><tr><th>Strategy</th><th>Time</th><th>Action</th><th>Contract</th><th>Qty</th><th>Price</th><th>Fees</th><th>Net</th><th>Reason</th></tr></thead><tbody id="labFills"></tbody></table></div><p id="noFills"></p></section>
+</div></div>
 <div id="portfolio" hidden>
 <div class="row title"><h1>Paper portfolio</h1><span class="tag">Virtual money · No live orders</span></div>
 <p id="notice" role="status">Reading paper ledger…</p>
@@ -25,17 +128,17 @@ button:disabled{opacity:.5;cursor:not-allowed}#controls button{margin:5px 3px}#c
 <footer id="asof"></footer></div>
 <div id="marketPage"><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><select id="day"><option>Today</option></select> <button id="refresh">Refresh</button></div></div>
 <p id="error" role="alert"></p>
-<section style="margin-bottom:16px"><div class="row"><h2>Feed readiness</h2><span class="tag" id="readiness">Checking</span></div>
-<p id="checks"></p><small id="coverage"></small><p id="incident" role="alert" style="color:#963e22"></p></section>
-<section style="margin-bottom:16px"><h2>Signal explanation</h2><p id="signal"></p><small id="inputs"></small><div class="scroll"><table><thead><tr><th>Indicator</th><th>Contribution before scaling</th></tr></thead><tbody id="drivers"></tbody></table></div></section>
 <div class="grid">
-<article><small>Recorder</small><b id="worker">—</b><small id="pulse">Checking heartbeat</small></article>
-<article><small>Market database</small><b id="db">—</b><small>PostgreSQL · Market</small></article>
-<article><small>Index samples</small><b id="ticks">—</b><small id="last">NIFTY 50</small></article>
-<article><small>Depth samples</small><b id="samples">—</b><small id="contracts">Options</small></article>
+<article><small>Recorder</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><b id="worker">—</b><small id="pulse">Checking heartbeat</small></article>
+<article><small>Market database</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg><b id="db">—</b><small>PostgreSQL · Market</small></article>
+<article><small>Index samples</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M7 15l5-6 3 3 6-8"/></svg><b id="ticks">—</b><small id="last">NIFTY 50</small></article>
+<article><small>Depth samples</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 10h12M3 14h15M3 18h8"/></svg><b id="samples">—</b><small id="contracts">Options</small></article>
 </div>
-<section><div class="row"><h2>NIFTY 50 &nbsp; <span id="price"></span></h2><span class="tag" id="market">Checking session</span></div>
+<div class="analysis"><section><div class="row"><h2>NIFTY 50 &nbsp; <span id="price"></span></h2><span class="tag" id="market">Checking session</span></div>
 <div id="plot"></div><div class="row"><small id="range"></small><small id="next"></small></div></section>
+<section><div class="row"><h2>Feed readiness</h2><span class="tag" id="readiness">Checking</span></div>
+<p id="checks"></p><small id="coverage"></small><p id="incident" role="alert"></p></section>
+</div><section><h2>Signal explanation</h2><p id="signal"></p><small id="inputs"></small><div class="scroll"><table><thead><tr><th>Indicator</th><th>Contribution before scaling</th></tr></thead><tbody id="drivers"></tbody></table></div></section>
 <section><div class="row"><h2>Option depth</h2><select id="filter" aria-label="Contract type"><option value="">Calls &amp; puts</option><option>CE</option><option>PE</option></select></div>
 <div class="scroll"><table><thead><tr><th>Contract</th><th>Bid ₹</th><th>Ask ₹</th><th>Bid size</th><th>Ask size</th><th>Observed IST</th><th>Quality</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="none" class="empty">No depth samples for this session.</div></section>
@@ -54,11 +157,11 @@ function table(){
  }}
 function plot(points){
  put('price',points.length?fmt(points.at(-1)[1]):'');
- if(!points.length){el('plot').innerHTML='<div class="empty"><h2>No index observations yet</h2>Recorded prices will appear here after the feed delivers data.</div>';return}
+ if(!points.length){el('plot').innerHTML='<div class="empty"><svg viewBox="0 0 104 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="52" cy="30" r="28" fill="currentColor" opacity=".08"/><path d="M26 47H78M36 19v21m16-28v26m16-14v17" opacity=".65"/><path stroke="var(--mint)" fill="var(--panel)" d="M32 24h8v11h-8zm16-6h8v12h-8z"/><path stroke="var(--accent)" fill="var(--panel)" d="M64 28h8v9h-8z"/><path d="M82 10v8m-4-4h8M19 28v5m-2.5-2.5h5"/></svg><h2>No index observations yet</h2>Recorded prices will appear here after the feed delivers data.</div>';return}
  const prices=points.map(p=>p[1]),lo=Math.min(...prices),hi=Math.max(...prices),first=Date.parse(points[0][0]);
  const xy=points.map(([t,p])=>[10+980*(Date.parse(t)-first)/Math.max(60000,Date.parse(points.at(-1)[0])-first),175-155*(p-lo)/(hi-lo||1)]);
  const line=xy.map(([x,y],i)=>(!i||Date.parse(points[i][0])-Date.parse(points[i-1][0])>60000?'M':'L')+x+' '+y).join(' ');
- el('plot').innerHTML='<svg viewBox="0 0 1000 190" preserveAspectRatio="none"><path stroke="#e1eaed" d="M0 20H1000 M0 95H1000 M0 175H1000"/><path stroke="#00866a" fill="none" stroke-width="3" d="'+line+'"/>'+xy.map(([x,y])=>'<circle fill="#00866a" cx="'+x+'" cy="'+y+'" r="2"/>').join('')+'</svg>';
+ el('plot').innerHTML='<svg viewBox="0 0 1000 190" preserveAspectRatio="none"><path stroke="var(--line)" d="M0 20H1000 M0 95H1000 M0 175H1000"/><path stroke="var(--mint)" fill="none" stroke-width="3" d="'+line+'"/>'+xy.map(([x,y])=>'<circle fill="var(--mint)" cx="'+x+'" cy="'+y+'" r="2"/>').join('')+'</svg>';
  put('range',clock(points[0][0])+' – '+clock(points.at(-1)[0])+' IST · Low '+fmt(lo)+' / High '+fmt(hi));
 }
 async function api(url,options={}){
@@ -97,7 +200,7 @@ async function load(){
  put('worker',ok?'Online':'Check worker');put('pulse',d.heartbeat==null?'No heartbeat':'Heartbeat '+d.heartbeat+'s ago');
  put('db','Connected');put('ticks',fmt(d.ticks));put('samples',fmt(d.samples));put('contracts',d.quotes.length+' contracts observed');
  put('last',d.latest?'Last event '+clock(d.latest)+' IST':'No ticks recorded');
- put('market',d.active?'Session open':d.hours?'Outside session':'No session scheduled');
+ el('market').classList.toggle('active',!!d.active);put('market',d.active?'Session open':d.hours?'Outside session':'No session scheduled');
  put('next',d.next?'Next session · '+d.next:'No future session configured');
  put('range',d.hours?d.hours.join(' – ')+' IST':'Exchange time · IST');
  if(d.active&&(!d.latest||Date.parse(d.now)-Date.parse(d.latest)>30000))put('error','No fresh index data. Check the Groww feed.');
@@ -154,7 +257,7 @@ async function paper(){
  else{
  const lo=Math.min(...values),hi=Math.max(...values);
  const path=values.map((v,i)=>(i?'L':'M')+(i*990/(values.length-1)+5)+' '+(115-110*(v-lo)/(hi-lo||1))).join(' ');
- el('equity').innerHTML='<svg viewBox="0 0 1000 120" preserveAspectRatio="none" aria-label="Equity by successive valuation change"><path stroke="#00866a" fill="none" stroke-width="3" d="'+path+'"/></svg>';
+ el('equity').innerHTML='<svg viewBox="0 0 1000 120" preserveAspectRatio="none" aria-label="Equity by successive valuation change"><path stroke="var(--mint)" fill="none" stroke-width="3" d="'+path+'"/></svg>';
  }
  const report=data.report?.[1];
  put('summary',report?'Last session '+data.report[0]+' · Net '+money(report.realised)+' · Fees '+money(report.fees)+' · Drawdown '+money(report.drawdown)+' · '+(report.actions.BUY||0)+' buys / '+(report.actions.SELL||0)+' sells · '+(report.coverage?.incidents??'—')+' feed interruptions'+(report.unresolved?' · Unresolved exposure':''):'');
@@ -171,13 +274,85 @@ async function paper(){
  put('asof','Last ledger event: '+local(data.at)+' IST · Estimated charges · Refreshes every 15s');
  }catch{put('readiness','Unavailable');put('incident','Telemetry unavailable. Displayed data may be stale.');put('notice','Paper ledger unavailable. Any displayed balances are stale.')}
 }
+let recordings=[], runs=[];
+async function catalogue(){
+ try{
+ const res=await api('/api/lab/sessions');if(!res.ok)throw Error();
+ recordings=await res.json();
+ for(const id of ['fromDay','toDay'])el(id).replaceChildren(...recordings.map(d=>new Option(d,d)));
+ configureLab();
+ }catch{put('sourceNote','Recording catalogue unavailable. The synthetic demo is still available.');el('dataset').value='demo';recordings=[];configureLab(true)}
+}
+function configureLab(failed=false){
+ const demo=el('dataset').value==='demo';
+ for(const id of ['fromDay','toDay'])el(id).disabled=demo||!recordings.length;
+ el('compare').disabled=!demo&&!recordings.length;
+ if(failed!==true)put('sourceNote',demo?'Synthetic prices and depth for testing only. Not evidence of returns.':
+ recordings.length?'Groww recorder · Completed sessions with index samples. Missing option depth blocks entries.':'No completed recordings yet. Choose the synthetic demo to explore the Lab.');
+}
+el('dataset').onchange=configureLab;
+el('fromDay').onchange=()=>{if(el('toDay').value<el('fromDay').value)el('toDay').value=el('fromDay').value};
+function detail(){
+ const d=runs[+el('inspectDay').value],c=d.coverage;
+ put('qualityNote',c.eligible+' / '+c.minutes+' eligible minutes · '+c.ready+' feed-ready · '+c.index+' with fresh index · Models: '+(d.models.join(', ')||'none')+(!c.eligible?' · Insufficient data for evaluation':'')+(d.results.some(r=>r.unresolved)?' · Unresolved exposure — results incomplete':''));
+ const colors=['var(--mint)','var(--purple)'], values=[0,...d.results.flatMap(r=>r.curve.map(p=>p[1]))];
+ const lo=Math.min(...values),hi=Math.max(...values),y=v=>15+140*(hi-v)/Math.max(1,hi-lo);
+ const x=t=>10+960*(Date.parse(t)-Date.parse(d.start))/(Date.parse(d.end)-Date.parse(d.start));
+ el('labChart').innerHTML='<svg aria-label="Session net change in equity" viewBox="0 0 980 170" preserveAspectRatio="none"><path stroke="var(--line)" d="M10 '+y(0)+'H970"/>'+d.results.map((r,i)=>'<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2.5" points="'+r.curve.map(([t,v])=>x(t)+','+y(v)).join(' ')+'"/>').join('')+'</svg>';
+ el('labChart').hidden=!c.eligible||d.results.some(r=>r.unresolved);
+ put('curveNote',el('labChart').hidden?'Chart unavailable for incomplete data.':'Change in equity · Green: weighted · Purple: EMA · '+clock(d.start)+' – '+clock(d.end)+' · Range '+money(lo)+' to '+money(hi));
+ put('rejections',d.results.map(r=>r.strategy+': '+Object.entries(r.reasons).map(([k,n])=>k+' × '+n).join(', ')).join('  /  '));
+ el('labFills').replaceChildren();
+ for(const r of d.results)for(const f of r.fills)addRow('labFills',[r.strategy,clock(f.at),f.action,f.symbol,f.quantity,money(f.price),money(f.fee),money(f.pnl),f.reason]);
+ put('noFills',el('labFills').rows.length?'':'No fills in this session.');
+}
+el('inspectDay').onchange=detail;
+function renderLab(){
+ const first=runs[0],r=first.rules;
+ put('runTitle',first.demo?'Synthetic demo · Not performance':'Recorded replay · '+runs.length+' sessions');
+ const incomplete=runs.filter(d=>!d.coverage.eligible||d.results.some(b=>b.unresolved));
+ put('runNote',first.source+' · '+first.day+' – '+runs.at(-1).day+' · Threshold '+r.threshold+' · '+r.hold_minutes+' min · Spread '+money(r.spread)+' · Stop '+money(r.stop)+(incomplete.length?' · Incomplete sessions: '+incomplete.map(d=>d.day).join(', ')+'. Aggregate net withheld.':''));
+ el('comparison').replaceChildren();
+ first.results.forEach((b,i)=>{
+ const a=runs.map(d=>d.results[i]),sum=k=>a.reduce((s,v)=>s+(v[k]||0),0),n=sum('trades');
+ addRow('comparison',[b.strategy,n,n?(100*sum('wins')/n).toFixed(1)+'%':'—',money(sum('fees')),n&&!incomplete.length?money(sum('net')):'—',incomplete.length?'—':money(Math.max(...a.map(v=>v.drawdown)))]);
+ });
+ el('inspectDay').replaceChildren(...runs.map((d,i)=>new Option(d.day,i)));
+ el('results').hidden=false;detail();
+}
+el('experiment').onsubmit=async e=>{
+ e.preventDefault();
+ const selection=el('dataset').value==='demo'?['demo']:recordings.filter(d=>d>=el('fromDay').value&&d<=el('toDay').value).reverse();
+ if(!selection.length){put('labStatus','Select an end date on or after the start.');return}
+ const params={threshold:+el('threshold').value,hold:+el('hold').value,spread:Math.round(100*el('spread').value),stop:+el('stopLoss').value};
+ runs=[];el('results').hidden=true;const controls=[...el('experiment').elements];controls.forEach(v=>v.disabled=true);
+ try{
+ for(const dataset of selection){
+ put('labStatus','Replaying '+dataset+' · Session '+(runs.length+1)+' of '+selection.length+'…');
+ const response=await post('/api/lab/run',{dataset,...params}),body=await response.json();
+ if(!response.ok)throw Error(typeof body.detail==='string'?body.detail:'Check your inputs and retry.');
+ runs.push(body);
+ }
+ renderLab();put('labStatus','Comparison complete. No paper orders were sent.');
+ }catch(err){put('labStatus','Comparison stopped. '+err.message)}
+ finally{controls.forEach(v=>v.disabled=false);configureLab()}
+};
+el('exportLab').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(runs,null,2)],{type:'application/json'}));
+ a.download='athena-'+(runs[0].demo?'synthetic':runs[0].day)+'-paise.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+el('theme').onclick=()=>{
+ const root=document.documentElement;
+ root.dataset.theme=root.dataset.theme==='light'?'dark':'light';
+ try{localStorage.setItem('athena-theme',root.dataset.theme)}catch{}
+};
 function route(){
- const show=location.hash==='#paper';
- el('marketPage').hidden=show;el('portfolio').hidden=!show;
- for(const id of ['marketTab','paperTab']){const active=(id==='paperTab')===show;
- el(id).style.background=active?'#126654':'#e3eaec';el(id).style.color=active?'white':'#203b44'}
+ const show=location.hash==='#paper',lab=location.hash==='#lab';
+ el('labPage').hidden=!lab;if(lab)catalogue();el('marketPage').hidden=show||lab;el('portfolio').hidden=!show;
+ for(const id of ['marketTab','paperTab','labTab']){const active=id===(lab?'labTab':show?'paperTab':'marketTab');
+ el(id).setAttribute('aria-current',active?'page':'false')}
  paper();
 }
-el('marketTab').onclick=()=>location.hash='market';el('paperTab').onclick=()=>location.hash='paper';
+el('labTab').onclick=()=>location.hash='lab';el('marketTab').onclick=()=>location.hash='market';el('paperTab').onclick=()=>location.hash='paper';
 window.addEventListener('hashchange',route);route();setInterval(paper,15000);
 </script></html>

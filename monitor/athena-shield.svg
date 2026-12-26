@@ -1,0 +1,32 @@
+<svg class="owl" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512" role="img" aria-label="Athena shield">
+  <defs>
+    <linearGradient id="bronze" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#fff0bb"/><stop offset=".35" stop-color="#deb168"/>
+      <stop offset=".6" stop-color="#ffe1a0"/><stop offset="1" stop-color="#ae7235"/>
+    </linearGradient>
+    <pattern id="engraving" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(36)">
+      <path d="M0 0V4" stroke="#221b1c" stroke-width="1.6" opacity=".5"/>
+    </pattern>
+    <g id="wing">
+      <path fill="#b48245" d="M25 45L83 72 92 91 72 112Q30 107 25 45Z"/>
+      <path fill="url(#engraving)" d="M25 45L83 72 92 91 72 112Q30 107 25 45Z"/>
+      <path fill="#161b24" d="M31 49L84 70 91 86Q54 125 31 49Z"/>
+      <path fill="url(#bronze)" d="M37 54L84 75Q53 111 37 54Z"/>
+      <circle cx="59" cy="69" r="12" fill="#151923"/>
+      <circle cx="64" cy="67" r="3.7" fill="#fff3c6"/>
+      <path fill="#141923" d="M16 30L92 65 95 88 72 69 31 55Z"/>
+      <path fill="url(#bronze)" d="M5 19Q56 34 91 60L94 79Q76 61 46 53Q21 46 5 19Z"/>
+      <path fill="#fff0bd" d="M5 19Q55 33 91 60Q52 40 20 32Z"/>
+      <path fill="#a77237" d="M16 34Q39 48 67 54L91 75Q78 62 46 53Q28 48 16 34Z"/>
+      <path fill="url(#bronze)" d="M31 92Q48 110 68 115L87 105 75 122Q47 122 31 92Z"/>
+      <path stroke="#e1b16d" stroke-width="3" d="M58 119V142M73 126V155M87 114V165"/>
+      <path fill="url(#bronze)" d="M54 123H62V135H54ZM69 132H77V148H69ZM83 121H91V152H83Z"/>
+    </g>
+  </defs>
+  <path fill="#131821" stroke="#131821" stroke-width="5" stroke-linejoin="round" d="M100 4L112 25 148 34 193 21 182 87Q175 148 100 195Q25 148 18 87L7 21 52 34 88 25Z"/>
+  <path fill="none" stroke="url(#bronze)" stroke-width="6" d="M84 28L55 35M116 28L145 35M16 40L22 86Q28 148 100 191Q172 148 178 86L184 40"/>
+  <use href="#wing"/><use href="#wing" transform="translate(200 0) scale(-1 1)"/>
+  <path fill="url(#bronze)" d="M100 2L117 41 104 34 103 82 114 91 100 115 86 91 97 82 96 34 83 41Z"/>
+  <path fill="#ae753c" d="M100 2L117 41 100 30ZM100 86L114 91 100 115Z"/>
+  <path fill="#f6d590" d="M97 120L100 125 103 120V175L100 181 97 175Z"/>
+</svg>

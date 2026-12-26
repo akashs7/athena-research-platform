@@ -1,8 +1,20 @@
 # Project Status
 
-**Delivery priority:** M3 paper simulation alongside M2 real-session validation.
-Use the delivery plan for milestone order and task checkboxes. The research
-phases below describe the earlier implementation baseline.
+**26 December 2026 | Deployed, paper worker paused.** The recorder is in
+standby for 28 December at 09:15 IST. The dashboard and worker passed
+health checks. No closed forward trades or validated returns yet.
+
+| Workstream | Verified | Still open |
+|---|---|---|
+| A: readiness | 251 regular 2027 sessions, automated checks while paused, scheduled backups and three restore tests | Live quote units, timestamps, liquidity, coverage and real-session replay |
+| B: intelligence | Signal explanations, trade analytics, dashboard alerts and post-close summaries deployed | Observe first real report; external notifications not configured |
+| C: research | Research Lab, two strategies, isolated experiments and JSON export | First real recording and replay reconciliation |
+| D: operations | Cloudflare Access sign-in confirmed | Phone acceptance, recovery drills and resource checks; CI/CD deferred |
+
+**Next market session:** keep entries paused. Verify the index and one
+near-ATM call/put pair against the broker, then replay the recorded session
+twice and reconcile it with the report. Passing feed checks does not start
+the worker. See the [task checklist](DELIVERY_PLAN.md).
 
 Living tracker for what's done, what's next, what's blocked, and the
 alternatives under consideration. Update this file whenever a task
@@ -10,6 +22,53 @@ completes, a blocker appears/resolves, or priorities shift — treat it as
 the source of truth for "where are we" rather than re-deriving it from chat
 history. See [README.md](../README.md) for setup/usage and
 [ARCHITECTURE.md](./ARCHITECTURE.md) for design rationale.
+
+## Research Lab — 26 December 2026
+
+Open [Research Lab](https://athena.s7labs.dev/#lab) and run the synthetic
+demo or select a range of completed Groww recordings. Only dates with real
+index observations are listed; absent dates are not included in totals.
+No historical Groww API subscription or broker credentials are used by the Lab.
+This is a replay of stored observations, not an index-return approximation.
+
+Each session starts two fresh in-memory ledgers with ₹1,00,000 each.
+Weighted v1 uses point-in-time model snapshots (or default weights); EMA
+20/50 v1 takes the sign of the difference, waiting on ties. The score
+threshold applies to the weighted model. Hold time, spread and stop apply
+to both. The Lab samples every three seconds rather than reproducing the
+worker's actual clock. Use the validation report for exact-clock comparison.
+Net is the sum of closed trades after fees, not compounded portfolio growth.
+Drawdown uses available marks and is reported as the worst individual day.
+Zero eligible minutes or an unresolved position withholds aggregate net.
+JSON exports use paise for monetary values and UTC timestamps.
+
+83 tests passed locally, including synthetic repeatability, account isolation,
+index-only data, invalid parameters, authentication and concurrent runs.
+The synthetic demo is not performance evidence.
+
+## Replay parity and post-close validation — 26 December 2026
+
+Deployed the shared worker/replay input and entry checks and a separate
+post-close validator. Both containers passed health checks; worker confirmed
+paused before and after. The worker stores its cycle timestamps, decisions,
+index, score, readiness checks and a depth fingerprint in paper_observations.
+The validator replays twice on those timestamps with isolated in-memory ledgers.
+It compares the market inputs, not hypothetical P&L against a paused account.
+Missing worker samples trigger a labelled nominal-clock replay, not a match.
+
+80 local tests passed. A separate synthetic full day reproduced the same
+digest twice (7,500 cycles, 7,499 ready, 325 scored and ready minutes).
+The first tick alone cannot establish cadence. This is not market evidence.
+
+After close + 2 minutes, check the home server under
+`~/athena-postgres/worker/reports/YYYY-MM-DD.json`. Allow time for both runs.
+Review worker gaps, failed checks, coverage_matches, differences,
+deterministic, unresolved and the forward summary. A gap can indicate a
+missing worker cycle even when the recorded checks all agree. Investigate
+differences including late commits. Verify prices, size units, timestamps and
+contract terms separately with Groww. No report enables entries.
+To recompute without overwriting the saved file, from the server worker
+directory run `docker compose exec -T validation python -B -m paper.validation --day YYYY-MM-DD`.
 
 ## Phase A/B — 2026-12-26
 
@@ -32,7 +91,7 @@ Operator login and paper commands deployed. 72 tests pass locally. Over
 Tailscale, anonymous access returned 401, authenticated reads worked,
 two identical Pause requests produced one acknowledgement, and logout
 revoked access. Worker remains paused. Web Start is blocked by the database
-until real feed validation. Phone and Cloudflare sign-in checks are pending.
+until real feed validation. Phone acceptance remains open; Cloudflare sign-in was confirmed December 26.
 
 ## M4 evidence — 2026-12-25
 
@@ -111,7 +170,7 @@ See also: [ARCHITECTURE.md](./ARCHITECTURE.md) (component design) and
 [LOW_LEVEL_DESIGN.md](./LOW_LEVEL_DESIGN.md) (per-function reference +
 data-flow diagrams).
 
-## Current status
+## Historical research baseline (predates milestones M1-M8)
 
 ### Phase 0 — Data platform + dashboard: ✅ Done
 - `GrowwClient` (single touchpoint for the Groww SDK) with MOCK MODE
@@ -171,20 +230,13 @@ data-flow diagrams).
   Feed/websocket equivalent exists for options data on this plan, and no
   fallback has been implemented yet. See Blockers below.
 
-## Remaining work / next up
+## Remaining research backlog
 
-- [ ] Live smoke-test the yfinance historical-backfill fallback against a
-      real forbidden-Groww response (unit tests with mocked clients pass;
-      not yet run against the live account).
-- [ ] Decide on and implement an options-chain data source (see
-      Alternatives below) — currently the only fully-blocked data gap.
-- [ ] Phase 1: rule-based strategy engine + event-driven backtester.
-- [ ] Phase 2: ML layer (XGBoost/LightGBM, purged walk-forward CV,
-      triple-barrier labeling, SHAP ablations) — not started.
-- [ ] Phase 3 remainder: GIFT Nifty, US futures, sentiment source-quality
-  weighting, and the tabled Athena-owned GCP NLP model.
-- [ ] Phase 4 (LLM reasoning layer), Phase 5 (paper-trading engine),
-      Phase 6 (production hardening) — not started.
+- Test the automatic fallback from a denied Groww request to Yahoo in one run.
+- Confirm live depth before choosing an alternative provider. Individual quotes
+  are distinct from full-chain access for PCR, max pain and implied volatility.
+- Later research: walk-forward ML evaluation, additional market and sentiment
+  sources, feature ablation and optional LLM explanations.
 
 ## Blockers
 

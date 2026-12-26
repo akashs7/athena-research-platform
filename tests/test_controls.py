@@ -21,8 +21,9 @@ def client(monkeypatch):
 
 def test_no_anonymous_access(client):
     assert "Operator access key" in client.get("/").text
-    for url in ("/api/session", "/api/paper"):
+    for url in ("/api/session", "/api/paper", "/api/lab/sessions"):
         assert client.get(url).status_code == 401
+    assert client.post("/api/lab/run", headers=HEADERS, json={"dataset":"demo"}).status_code == 401
     assert client.post("/api/commands", headers=HEADERS, json={}).status_code == 401
     assert client.post("/login", headers=HEADERS, json={"password":"bad"}).status_code == 401
 
@@ -31,6 +32,11 @@ def test_controls_expiry_and_origin(client):
     res = client.post("/login", headers=HEADERS, json={"password":"test-only"})
     assert res.status_code == 200 and "HttpOnly" in res.headers["set-cookie"]
     assert "Paper controls" in client.get("/").text
+    assert "Research Lab" in client.get("/").text
+    assert client.post("/api/lab/run", json={"dataset":"demo"}).status_code == 403
+    for invalid in ({"hold":0}, {"account":"nifty-forward"}, {"spread":999}, {"threshold":-1}):
+        assert client.post("/api/lab/run", headers=HEADERS, json=dict(dataset="demo", **invalid)).status_code == 422
+    assert client.post("/api/lab/run", headers=HEADERS, json={"dataset":"demo"}).json()["demo"]
     body = dict(command="pause", token=str(uuid4()))
     for headers in ({"Origin": HOST}, dict(HEADERS, Origin="https://bad.invalid")):
         assert client.post("/api/commands", headers=headers, json=body).status_code == 403

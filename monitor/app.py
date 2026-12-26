@@ -8,12 +8,15 @@ from zoneinfo import ZoneInfo
 import psycopg2
 if __package__:
     from .analytics import performance
+    from .lab import router as lab_router
 else:
     from analytics import performance
+    from lab import router as lab_router
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(lab_router)
 IST = ZoneInfo("Asia/Kolkata")
 
 
