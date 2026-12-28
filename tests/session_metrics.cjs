@@ -5,6 +5,12 @@ const vm = require('node:vm');
 const html = fs.readFileSync('monitor/index.html', 'utf8');
 const code = html.slice(html.indexOf('function aggregateSessions('), html.indexOf('function sessionAnalysis('));
 const aggregate = vm.runInNewContext(code+'\naggregateSessions');
+const explorer = html.slice(html.indexOf('function average('), html.indexOf('function renderExplorer('));
+const forward = vm.runInNewContext(explorer+'\nforwardStats', {fmt: x=>x==null?'missing':x});
+const sample = (score, points)=>({score, moves:{5:points}});
+assert.deepEqual([...forward([sample(.8,4),sample(-.7,-8),sample(.1,0),sample(-.6,null)],5)],
+    ['5 min','3 / 4',4,(100*2/3)+'%','1 / 2','1 / 1']);
+assert.deepEqual([...forward([sample(.6,null)],5)],['5 min','0 / 1','missing','—','0 / 0','0 / 0']);
 function session(net, date) {
     return {day: date, coverage: {eligible: 10, minutes: 60},
         results: ['weighted','ema'].map(strategy=>({
