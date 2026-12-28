@@ -32,7 +32,8 @@ def engine(monkeypatch):
                 store(s, terms, t, dict(tsInMillis=ts-500, buyBook={"1":dict(price=99, qty=65)},
                       sellBook={"1":dict(price=100, qty=65)}), simulated=False)
         s.commit()
-    monkeypatch.setattr(rc, "yahoo", lambda start,end: {START:25000, START+rc.MINUTE:25000})
+    monkeypatch.setattr(rc, "yahoo", lambda start,end: {
+        t:dict(close=25000,low=24999,high=25001) for t in (START, START+rc.MINUTE) if t<end})
     monkeypatch.setattr(rc, "nse", lambda day: dict(open=25000,high=25000,low=25000,closing=25000))
     return db
 
@@ -49,7 +50,7 @@ def test_completed_minutes_and_healthy_session(engine):
 
 
 def test_missing_data_and_mismatch(engine, monkeypatch):
-    monkeypatch.setattr(rc, "yahoo", lambda *args: {START:25100})
+    monkeypatch.setattr(rc, "yahoo", lambda *args: {START:dict(close=25100)})
     monkeypatch.setattr(rc, "nse", lambda day: (_ for _ in ()).throw(TimeoutError()))
     with engine.begin() as conn:
         conn.execute(rc.IndexSample.__table__.delete().where(rc.IndexSample.observed_at >= START+rc.MINUTE))
@@ -69,9 +70,10 @@ def test_provider_validation(monkeypatch):
     assert rc.nse(DAY)["closing"] == 115
     assert rc.reference(rc.nse, "2026-12-29")[0] == {}
     data = dict(meta=dict(symbol="^NSEI", dataGranularity="1m"),
-                timestamp=[START.timestamp(), END.timestamp()], indicators=dict(quote=[dict(close=[100,99])]))
+                timestamp=[START.timestamp(), END.timestamp()],
+                indicators=dict(quote=[dict(close=[100,99],low=[98,99],high=[101,99])]))
     monkeypatch.setattr(rc, "fetch", lambda url: json.dumps(dict(chart=dict(result=[data]))))
-    assert rc.yahoo(START, END) == {START:100}
+    assert rc.yahoo(START, END) == {START:dict(close=100,low=98,high=101)}
     data["meta"]["symbol"] = "OTHER"
     assert rc.reference(rc.yahoo, START, END)[0] == {}
 
@@ -94,6 +96,20 @@ def test_delayed_daily_report_retries_without_rerunning_audit(engine, monkeypatc
     update(END+32*rc.MINUTE)
     assert json.loads(path.read_text())["reconciliation"]["status"] == "INDEX_MATCH"
     assert calls == [True]
+
+
+def test_ranges_retry_even_when_closes_matched(engine, monkeypatch, tmp_path):
+    complete = rc.yahoo
+    monkeypatch.setattr(validator, "audit", lambda *args: REPLAY.copy())
+    monkeypatch.setattr(rc, "yahoo", lambda *_: {START:dict(close=25000), START+rc.MINUTE:dict(close=25000)})
+    validator.update_report(engine, None, DAY, CAL, END+2*rc.MINUTE, tmp_path)
+    path = tmp_path/(DAY+".json")
+    first = json.loads(path.read_text())["reconciliation"]
+    assert first["minute_reference"]["coverage"] == 1
+    assert "insufficient_tick_ranges" in first["flags"]
+    monkeypatch.setattr(rc, "yahoo", complete)
+    validator.update_report(engine, None, DAY, CAL, END+32*rc.MINUTE, tmp_path)
+    assert json.loads(path.read_text())["reconciliation"]["status"] == "INDEX_MATCH"
 
 
 def test_startup_and_runtime_issues_remain_visible(engine):

@@ -161,13 +161,17 @@ def test_warmup_waits_and_rejects_cached_ticks(monkeypatch):
     feed = client._ensure_feed.return_value
     feed.get_index_value.side_effect = [
         {"NSE":{"CASH":{"NIFTY":dict(value=25000,tsInMillis=ts)}}}
-        for ts in (START.timestamp()*1000-1, "bad", START.timestamp()*1000+6000)]
+        for ts in (START.timestamp()*1000-1, "bad", START.timestamp()*1000+6000,
+                   START.timestamp()*1000+9000, START.timestamp()*1000+12000)]
     feed.get_market_depth.return_value = None
     stages = []
     stream = broker.nifty_depth_stream(client, START, START+timedelta(seconds=9),
+        observe_until=START+timedelta(seconds=15),
         diagnostic=lambda kind, **info: stages.append((info["stage"], now)))
     samples = list(stream)
     assert stages[-2:] == [("index_subscribed", START-broker.WARMUP), ("sampling", START)]
-    assert samples[0][0] == START and [len(s[2]) for s in samples] == [0, 0, 1]
+    assert samples[0][0] == START and [len(s[2]) for s in samples] == [0, 0, 1, 0, 0]
+    feed.get_market_depth.assert_called_once()
+    feed.unsubscribe_market_depth.assert_called_once()
     feed.subscribe_market_depth.assert_called_once()
     feed.unsubscribe_index_value.assert_called_once()

@@ -18,6 +18,7 @@ from paper.reconciliation import MIN_COVERAGE, reconcile
 from paper.replay import run_session
 from paper.worker import database, observations, reports
 from research.replay import UTC, session_bounds
+from research.quotes import report_due
 
 
 def audit(market, ledger, day, calendar):
@@ -91,7 +92,7 @@ def update_report(market, ledger, day, calendar, now, folder):
     if now < start + timedelta(minutes=1):
         return
     live = now < end
-    if not live and now < end + timedelta(minutes=2):
+    if not live and now < report_due(day, calendar, end):
         return
     target = folder / (day + (".intraday.json" if live else ".json"))
     result = None
@@ -105,7 +106,9 @@ def update_report(market, ledger, day, calendar, now, folder):
             if live and age < timedelta(minutes=15):
                 return
             if not live:
-                if not previous["daily_reference"]["error"] and previous["minute_reference"]["coverage"] >= MIN_COVERAGE:
+                if (not previous["daily_reference"]["error"]
+                        and previous["minute_reference"]["coverage"] >= MIN_COVERAGE
+                        and "insufficient_tick_ranges" not in previous.get("flags", [])):
                     return
                 if age < timedelta(minutes=30):
                     return
@@ -120,6 +123,8 @@ def update_report(market, ledger, day, calendar, now, folder):
         # Keep the prior evidence if a retry loses an already available source.
         old = result["reconciliation"]
         if (old["minute_reference"]["matched"] > report["minute_reference"]["matched"]
+                or old["local"].get("tick_ranges", {}).get("checked", 0)
+                > report["local"]["tick_ranges"]["checked"]
                 or (old["daily_reference"]["ohlc"] and not report["daily_reference"]["ohlc"])):
             save_report(folder / (day + ".previous.json"), old)
     result["reconciliation"] = report
@@ -135,7 +140,8 @@ def main():
     calendar = json.loads(Path("/sessions.json").read_text())
     market, ledger = database("athena_market"), database("athena_paper")
     if args.day:
-        if args.day not in calendar or datetime.now(UTC) < session_bounds(args.day, calendar)[1]:
+        if args.day not in calendar or datetime.now(UTC) < report_due(
+                args.day, calendar, session_bounds(args.day, calendar)[1]):
             parser.error("Expected a completed trading session")
         result = audit(market, ledger, args.day, calendar)
         result["reconciliation"] = reconcile(market, args.day, calendar, datetime.now(UTC), result)

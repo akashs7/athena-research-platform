@@ -12,10 +12,10 @@ Athena records NIFTY index prices and option order books, replays market session
 | --- | --- | --- |
 | Groww recorder | 7,284 index observations and 98,090 depth rows across 375 market minutes | Measure the new pre-open startup on an uninterrupted session |
 | Feed readiness | 7,330 of 7,339 checks passed | Compare a time-matched near-ATM call and put with broker prices and quantities |
-| Reconciliation | All 375 sampled NIFTY minute closes were within 5 basis points of the Yahoo Finance reference | Official NSE daily figures were unavailable at the last check |
+| Reconciliation | All 375 minute closes were within 5 bp and all 7,284 index ticks were inside the reference minute ranges. The [NSE audit](docs/NIFTY_AUDIT_2026-12-28.md) explains the 37.55-point difference | Verify whether Groww publishes a fresh post-auction index value |
 | Replay | Two identical runs. All 4,801 observations after the visibility update matched the worker | Confirm agreement across a full session. The earlier portion had 36 differences |
 | Private dashboard | Market depth, portfolio, controls, Research Lab and daily reports available behind Cloudflare Access | Phone acceptance and recovery drills |
-| Deployment | [GitHub Actions deployed 043799f](https://github.com/akashs7/athena-research-platform/actions/runs/52288788487) and all four application containers matched that revision | Verify the new Operations reports after rollout |
+| Deployment | [GitHub Actions deployed d2fe818](https://github.com/akashs7/athena-research-platform/actions/runs/52294113548) with Operations reports | Validate closing capture after the next release |
 
 The first recording began 18.543 seconds after open. All 14 missing depth rows occurred on the first read of a newly subscribed contract. Every contract had a populated book on the next poll. A separate 6.191-second gap affected the index while option sampling continued. The original rejected index input was unavailable for diagnosis.
 
@@ -46,6 +46,14 @@ flowchart LR
 - **Paper worker** — [worker](paper/worker.py), [decision logic](paper/decision.py) and [broker simulator](paper/broker.py). Even while paused, it checks index freshness, sampling cadence and paired liquidity. Passing these checks never starts trading. The worker restores persisted account state after a restart.
 - **Validator** — [validation](paper/validation.py) and [reconciliation](paper/reconciliation.py). It checks completed minutes, replays the session twice after close, compares recorded decisions and publishes a daily report. Missing reference data stays visible for review.
 - **Private monitor** — [FastAPI application](monitor/app.py) and [Research Lab](monitor/lab.py). Compare the weighted signal with an EMA baseline on synthetic or recorded sessions using isolated virtual accounts. The separate [Streamlit dashboard](dashboard/app.py) supports local ingestion diagnostics and model research.
+
+## Closing index reconciliation
+
+The [recording schedule](docs/OPERATIONS.md#closing-window) keeps regular
+trading and replay at 09:15–15:30 IST. An index-only window follows until
+15:45. The final audit is scheduled for 15:47. It retains sampled prices,
+passive observations and the NSE daily reference separately. A missing final
+update requires review. No official price is substituted into historical fills.
 
 ## Operations and session analytics
 
@@ -112,14 +120,14 @@ The [Deploy Athena workflow](.github/workflows/deploy.yml) runs manually from `m
 4. Add the six environment secrets listed in the [setup guide](docs/DEPLOY.md#enable-github-actions-once). Keep Groww and database credentials on the server.
 5. With the paper worker paused and flat, open [Actions → Deploy Athena](https://github.com/akashs7/athena-research-platform/actions/workflows/deploy.yml), select **Run workflow → main** and approve the tested revision. Check the log for **Verified release** and the commit SHA.
 
-The script blocks deployment from 30 minutes before open until 15 minutes after close. It builds two images on the server, recreates the recorder, worker, validator and web containers, checks health and attempts rollback on failure. PostgreSQL and backups stay running.
+The script blocks deployment from 30 minutes before open until 30 minutes after the strategy close. It builds two images on the server, recreates the recorder, worker, validator and web containers, checks health and attempts rollback on failure. PostgreSQL and backups stay running.
 
 To preview locally, run `python infra/deploy.py` from an activated environment. Use `python infra/deploy.py --apply` to release a committed checkout via the `home-server` SSH alias. See [deployment and recovery](docs/DEPLOY.md) for details.
 
 ## Next acceptance checks
 
 1. Confirm startup timing, first usable option pair and full-session replay agreement without a mid-session rollout.
-2. Review the NSE retry and independently verify option prices, sizes and contract terms before enabling paper entries.
+2. Review closing observations and independently verify option prices, sizes and contract terms before enabling paper entries.
 3. Test recovery, alerts and phone controls. Freeze strategy and cost assumptions before forward evaluation.
 4. Review the first 60 trading sessions against a baseline, extending the observation period if trades are sparse. Live execution remains outside this release.
 

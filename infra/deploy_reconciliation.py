@@ -7,6 +7,7 @@ import tarfile
 root = Path(__file__).resolve().parents[1]
 archive = io.BytesIO()
 with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+    tar.add(root/"research/quotes.py", "quotes.py")
     for name in ("validation.py", "reconciliation.py", "operations.py"):
         tar.add(root/"paper"/name, name)
 
@@ -17,6 +18,7 @@ cd "$HOME/athena-postgres/worker"
 stage=$(mktemp -d ./reconcile.XXXXXXXX)
 tar -xzf - -C "$stage"
 mkdir "$stage/old"
+cp src/research/quotes.py "$stage/previous-quotes.py"
 cp src/paper/validation.py "$stage/old/"
 if test -f src/paper/reconciliation.py; then cp src/paper/reconciliation.py "$stage/old/"; fi
 if test -f src/paper/operations.py; then cp src/paper/operations.py "$stage/old/"; fi
@@ -26,10 +28,12 @@ rollback() {
     trap - ERR
     echo 'Restoring prior validator'
     cp "$stage"/old/*.py src/paper/
+    cp "$stage/previous-quotes.py" src/research/quotes.py
     docker compose restart -t 3 validation
     exit 1
 }
 trap rollback ERR
+cp "$stage/quotes.py" src/research/quotes.py
 cp "$stage"/reconciliation.py "$stage"/validation.py "$stage"/operations.py src/paper/
 echo 'Restarting validation only'
 docker compose restart -t 3 validation
