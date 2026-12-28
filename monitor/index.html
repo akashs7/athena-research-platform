@@ -48,6 +48,12 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 @media(max-width:780px){.grid,#experiment{grid-template-columns:1fr 1fr}.analysis,.pair{grid-template-columns:1fr}.analysis{gap:0}.grid,.pair{gap:10px}section{padding:16px}.title{margin:23px 0 17px}.tabs{justify-content:space-between;gap:0}.tabs button{font-size:13px}.strategy svg{width:43px}.strategy{padding:13px}.tools{gap:5px}.tools button{padding:7px}#compare{width:100%}article b{font-size:21px}article small{font-size:12px}#sourceNote{margin-top:15px}}
 @media(max-width:520px){.tabs .icon,article .icon{display:none}.tabs button{font-size:12px;padding:0 2px}.brand{font-size:16px;gap:4px}.owl{width:38px;height:38px}.tools .tag{padding:4px 6px;font-size:10px}#logout{font-size:12px}#theme{padding:6px;min-height:34px}#day,#refresh{font-size:13px;padding:9px}.title label{display:none}#experiment{gap:12px}.title .tag{font-size:12px}article{padding:13px}article>small:first-child{font-size:12px}}
 #reconciliation{scroll-margin-top:16px}
+#explore .scroll{max-height:340px}
+#explore th{position:sticky;top:0;background:var(--panel)}
+#explore summary{cursor:pointer;color:var(--blue);margin-top:16px}
+#explore .pair{align-items:start}
+#explore .bar{display:inline-block;height:10px;border-radius:3px;background:var(--mint)}
+#explore .negative{background:var(--purple)}
 #reconciliation .grid{margin:16px 0;gap:10px}
 #reconciliation article{padding:14px;background:var(--field);border-radius:9px}
 #reconciliation b{font-size:21px;margin:3px 0;overflow-wrap:anywhere}
@@ -144,6 +150,21 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div id="results" hidden>
 <section><div class="row"><h2 id="runTitle"></h2><button id="exportLab">Export JSON</button></div>
 <p id="runNote"></p><div class="scroll"><table><thead><tr><th>Strategy</th><th>Closed trades</th><th>Win rate</th><th>Fees</th><th>Closed net</th><th>Worst daily drawdown</th></tr></thead><tbody id="comparison"></tbody></table></div></section>
+<div id="explore" hidden>
+<section><div class="row"><h2>Signal Explorer</h2><span class="tag" id="signalCount"></span></div>
+<p id="crossCount"></p>
+<div class="pair"><div><h3>Score distribution</h3><div class="scroll"><table><thead><tr><th>Score interval</th><th>Share</th><th>Minutes</th></tr></thead><tbody id="scoreBins"></tbody></table></div></div>
+<div><h3>Indicator contributions · before scaling</h3><div class="scroll"><table><thead><tr><th>Indicator</th><th>Samples</th><th>Mean</th><th>Mean absolute</th></tr></thead><tbody id="effects"></tbody></table></div></div></div>
+<div class="row"><h3>Forward NIFTY moves</h3><select id="cohort" aria-label="Signal group"><option value="active">At or above threshold · absolute</option><option value="crossed">New crossings</option><option value="neutral">Below threshold</option><option value="all">All directional scores</option></select></div>
+<p>Positive scores favour a rise, negative scores a fall. Aligned points reverse the sign for puts. Flat moves count as misses. Gaps and horizons past the session are excluded.</p>
+<div class="scroll"><table><thead><tr><th>Horizon</th><th>Observed / possible</th><th>Mean aligned pts</th><th>Hit rate</th><th>Call hits / samples</th><th>Put hits / samples</th></tr></thead><tbody id="forward"></tbody></table></div>
+<details><summary>Inspect individual signals · IST</summary><div class="scroll"><table><thead><tr id="signalsHead"></tr></thead><tbody id="signalRows"></tbody></table></div></details></section>
+<section><h2>Opportunity Analyzer</h2><p>Each skipped directional score while flat starts a separate one-lot trial with a fresh daily budget. Trials can overlap. The score sign sets direction, while depth, timing, costs and risk limits still apply. Never add these outcomes to portfolio returns.</p>
+<p id="trialCount"></p><div class="scroll"><table><thead><tr><th>Weighted decision</th><th>Trials</th><th>Unfilled</th><th>Unresolved</th><th>Closed</th><th>Win rate</th><th>Mean closed net</th></tr></thead><tbody id="trialGroups"></tbody></table></div>
+<details><summary>Inspect hypothetical orders · IST</summary>
+<p>Maximum favourable and adverse excursions use observed after-cost exit marks following entry, including the final fill. Missing marks can hide larger moves.</p>
+<div class="scroll"><table><thead><tr><th>Decision</th><th>Score</th><th>Skipped because</th><th>Contract</th><th>Buy</th><th>Sell</th><th>Fees</th><th>Net</th><th>Favourable</th><th>Adverse</th><th>Missing marks</th><th>Outcome</th></tr></thead><tbody id="trialRows"></tbody></table></div></details></section>
+</div>
 <section><h2>Session comparison</h2>
 <p>Green · Weighted &nbsp; Purple · EMA. Each session starts with fresh capital. Cumulative net adds daily results without compounding. Close drawdown measures declines between session closes.</p>
 <div id="periodPlot"></div>
@@ -496,7 +517,82 @@ function sessionAnalysis(){
   return '<polyline fill="none" stroke="'+(i?'var(--purple)':'var(--mint)')+'" stroke-width="3" points="'+points.join(' ')+'"/>';
  }).join('')+'</svg>';
 }
+function average(values){
+ return values.length?values.reduce((s,x)=>s+x,0)/values.length:null;
+}
+function hitRate(values){
+ return values.length?fmt(100*values.filter(v=>v>0).length/values.length)+'%':'—';
+}
+function forwardStats(rows,h){
+ const observed=rows.filter(r=>r.moves[h]!=null);
+ const aligned=observed.map(r=>Math.sign(r.score)*r.moves[h]);
+ function hits(sign){
+  const a=observed.filter(r=>Math.sign(r.score)===sign);
+  return a.filter(r=>sign*r.moves[h]>0).length+' / '+a.length;
+ }
+ return [h+' min',observed.length+' / '+rows.length,fmt(average(aligned)),hitRate(aligned),hits(1),hits(-1)];
+}
+function renderExplorer(){
+ const visible=runs.length && runs.every(d=>!d.demo&&d.research);
+ el('explore').hidden=!visible;
+ if(!visible)return;
+ const rows=runs.flatMap(d=>d.research.signals.map(r=>({...r,day:d.day})));
+ const horizons=runs[0].research.horizons;
+ for(const id of ['scoreBins','effects','trialGroups','trialRows','signalsHead','signalRows'])el(id).replaceChildren();
+ put('signalCount',fmt(rows.length)+' scored minutes');
+ const crossings=side=>rows.filter(r=>r.crossed&&r.side===side).length;
+ put('crossCount',rows.length?crossings('CE')+' call crossings · '+crossings('PE')+' put crossings · '+rows.filter(r=>r.side).length+' minutes at or beyond ±'+runs[0].rules.threshold+'. Crossings require consecutive scores and uninterrupted index coverage.':'No scored minutes. Check warm-up and index coverage.');
+ const effects=new Map(),groups=new Map(),bins=Array(10).fill(0);
+ const stamp=r=>r.day+' '+clock(r.at);
+ const skipped=r=>r.failed.length?r.failed.join(', '):r.reason==='neutral or unavailable'?'Below threshold':r.reason;
+ const fill=(at,price)=>at?clock(at)+' · '+money(price):'—';
+ for(const r of rows){
+  const bin=bins.findIndex((_,i)=>r.score<(i-4)/5);
+  bins[bin<0?9:bin]++;
+  for(const [key,v] of Object.entries(r.contributions)){
+   if(!effects.has(key))effects.set(key,[]);
+   effects.get(key).push(v);
+  }
+  const t=r.trial;
+  if(!t)continue;
+  const key=skipped(r);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(t);
+  addRow('trialRows',[stamp(r),r.score.toFixed(4),key,t.symbol||t.side,fill(t.entry,t.buy),fill(t.exit,t.sell),
+   money(t.fees),money(t.net),money(t.mfe),money(t.mae),t.missing_marks,t.status+' · '+t.reason]);
+ }
+ bins.forEach((n,i)=>{
+  const share=rows.length?100*n/rows.length:0;
+  addRow('scoreBins',['['+fmt((i-5)/5)+', '+fmt((i-4)/5)+(i===9?']':')'),fmt(share)+'%',n]);
+  const bar=document.createElement('span');bar.className='bar'+(i<5?' negative':'');
+  bar.style.width=share+'%';el('scoreBins').lastChild.cells[1].prepend(bar,' ');
+ });
+ const indicators=[...effects].map(([k,a])=>[k,a.length,average(a),average(a.map(Math.abs))]);
+ for(const [k,n,m,a] of indicators.sort((x,y)=>y[3]-x[3]))addRow('effects',[k,n,m.toFixed(4),a.toFixed(4)]);
+ const trials=rows.filter(r=>r.trial);
+ put('trialCount',trials.length+' trials · '+trials.filter(r=>r.trial.status==='closed').length+' closed · '+rows.filter(r=>r.score===0).length+' zero scores without direction');
+ for(const [key,a] of [...groups].sort((x,y)=>y[1].length-x[1].length)){
+  const net=a.filter(t=>t.status==='closed').map(t=>t.net);
+  addRow('trialGroups',[key,a.length,...['unfilled','unresolved'].map(s=>a.filter(t=>t.status===s).length),
+   net.length,hitRate(net),money(average(net))]);
+ }
+ for(const title of ['Decision','Score','Side','NIFTY',...horizons.map(h=>'+'+h+'m pts'),'Decision detail','Contributions']){
+  const th=document.createElement('th');th.textContent=title;el('signalsHead').append(th);
+ }
+ function showMoves(){
+  const group=el('cohort').value;
+  const selected=rows.filter(r=>r.score!==0&&(group==='all'||(group==='crossed'?r.crossed:group==='active'?r.side:!r.side)));
+  el('forward').replaceChildren();
+  for(const h of horizons)addRow('forward',forwardStats(selected,h));
+  el('signalRows').replaceChildren();
+  for(const r of selected)addRow('signalRows',[stamp(r),r.score.toFixed(4),(r.side||'Neutral')+(r.crossed?' · crossed':''),
+   fmt(r.spot),...horizons.map(h=>fmt(r.moves[h])),r.action+' · '+r.reason,
+   Object.entries(r.contributions).map(([k,v])=>k+' '+v.toFixed(4)).join(' · ')]);
+ }
+ el('cohort').onchange=showMoves;showMoves();
+}
 function renderLab(){
+ renderExplorer();
  sessionAnalysis();
  const first=runs[0],r=first.rules;
  put('runTitle',first.demo?'Synthetic demo · Not performance':'Recorded replay · '+runs.length+' sessions');

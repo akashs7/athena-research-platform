@@ -18,6 +18,7 @@ from data_platform.storage.models import Base, IndexSample, InstrumentVersion, Q
 from paper.broker import Broker, Rules, events
 from paper.decision import advance
 from paper.replay import frames
+from research.explorer import Explorer
 from research.replay import UTC, session_bounds
 
 router = APIRouter(prefix="/api/lab")
@@ -115,6 +116,7 @@ def compare(session, request, day, schedule):
     ledger = create_engine("sqlite://")
     try:
         brokers = [Broker(ledger, name, rules, simulated=demo) for name in STRATEGIES]
+        explorer = None if demo else Explorer(brokers[0], end)
         counts = Counter()
         models = set()
         for now, decide, spot, score, books, check in frames(
@@ -130,14 +132,24 @@ def compare(session, request, day, schedule):
                 counts["index"] += int(spot is not None)
                 counts["ready"] += int(check["ok"])
                 counts["eligible"] += int(check["ok"] and trend is not None)
-            for broker, value in zip(brokers, (score if trend is not None else None, trend)):
-                advance(broker, now, start, end, books, spot, value, check, decide, "run", signal)
+            weighted, baseline = brokers
+            flat = not (weighted.state["position"] or weighted.state["pending"])
+            value = score if trend is not None else None
+            action = advance(weighted, now, start, end, books, spot, value, check, decide, "run", signal)
+            advance(baseline, now, start, end, books, spot, trend, check, decide, "run", signal)
+            if explorer:
+                explorer.observe(now, decide, spot, value, books, check, signal, action, flat)
         for broker in brokers:
             if broker.state["position"] or broker.state["pending"]:
                 broker.step(end, start, end, [], control="pause")
         with ledger.connect() as conn:
             results = [metrics(conn, b) for b in brokers]
-        return dict(day=day, demo=demo, source="Synthetic fixture" if demo else "Groww recorder",
+            research = None
+            if explorer:
+                reasons = conn.execute(select(events.c.at, events.c.reason).where(
+                    events.c.account == STRATEGIES[0]))
+                research = explorer.finish(dict(reasons.all()))
+        return dict(day=day, demo=demo, research=research, source="Synthetic fixture" if demo else "Groww recorder",
                     start=start, end=end, clock_seconds=3, rules=asdict(rules), models=sorted(models),
                     coverage=dict(counts), results=results)
     finally:

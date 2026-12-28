@@ -79,6 +79,34 @@ No Docker socket or external notification service is required.
   while worst daily drawdown uses intraday marks. Period returns are withheld
   if either strategy has unresolved exposure or a session lacks eligible data.
 
+### Research with recorded sessions
+
+In **Research Lab**, select **Recorded NIFTY**, choose completed dates and
+click **Run comparison**. The recorder supplies the historical data. Neither
+the synthetic demo nor external reference prices enter these two views.
+
+- **Signal Explorer** shows the distribution of weighted scores and the
+  mean signed and absolute contributions before scaling. Filter forward
+  moves by threshold, new crossing or neutral direction. A crossing requires
+  consecutive scores with continuous index coverage. The first score of a
+  session cannot count as a crossing. Individual moves are raw NIFTY points.
+  Aggregate moves reverse the sign for negative scores. A hit requires a
+  strictly positive aligned move. Missing or interrupted 5, 15, 30, 60 and
+  120 minute windows are excluded individually.
+- **Opportunity Analyzer** groups skipped decisions by the weighted broker's
+  reason or failed feed checks. Each nonzero score while flat without an
+  outstanding order that produced WAIT or BLOCK gets a separate trial. Each
+  trial starts with fresh capital and daily limits, using the sign even below
+  threshold. The usual paired depth, liquidity, latency, risk checks, one
+  tick per fill, fees and exits apply. An exact zero has no direction.
+  Only closed trials contribute to mean net and win rate. Excursions start
+  at zero and use observed after-cost liquidation values after entry,
+  including the exit fill. Missing marks can understate excursions.
+
+Trials can overlap and share quotes. Their outcomes describe individual
+decisions and cannot be summed into achievable portfolio returns. The JSON
+export includes individual observations and trial amounts in paise.
+
 ## Run a local paper demo
 
 From the repository root, use Python 3.12 and a fresh virtual environment. The demo requires no broker credentials, SSH connection or home-server database.

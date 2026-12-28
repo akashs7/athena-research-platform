@@ -15,6 +15,7 @@ def test_demo_repeatable_and_isolated(monkeypatch):
     request = lab.Experiment(dataset="demo", hold=15, threshold=.25)
     result = lab.run(request)
     assert result == lab.run(request)
+    assert result["research"] is None
     assert result["demo"] and result["coverage"]["eligible"] == 75
     assert result["rules"]["hold_minutes"] == 15 and Rules().hold_minutes == 90
     assert result["results"][1]["trades"]
