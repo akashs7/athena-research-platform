@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from unittest.mock import Mock
 
 import pytest
 
@@ -24,6 +25,23 @@ def test_package(deploy):
                 "recorder/src/scripts/recorder_service.py", "rollout.sh"} <= names
         assert not any(".env" in n or "/data/" in n or n.endswith((".key", ".log")) for n in names)
         assert b"\r" not in tar.extractfile("rollout.sh").read()
+
+
+@pytest.mark.parametrize("status,expected", [(101, "Upgrade succeeded"), (302, "Service Auth"),
+                                             (403, "Service Auth"), (502, "connector health")])
+def test_access_diagnostics(deploy, monkeypatch, capsys, status, expected):
+    client = Mock()
+    monkeypatch.setattr(deploy.http.client, "HTTPSConnection", client)
+    response = client.return_value.getresponse.return_value
+    response.status = status
+    response.getheader.return_value = "1234567890abcdef-BOM"
+    deploy.diagnose_access(dict(SSH_HOST="ssh.example.org", TUNNEL_SERVICE_TOKEN_ID="private-id",
+                                TUNNEL_SERVICE_TOKEN_SECRET="private-secret"))
+    error = capsys.readouterr().err
+    assert str(status) in error and expected in error and "1234567890abcdef-BOM" in error
+    assert "private-" not in error
+    client.return_value.request.assert_called_once()
+    client.return_value.close.assert_called_once()
 
 
 @pytest.mark.parametrize("failure", ["none", "guard", "build", "health"])

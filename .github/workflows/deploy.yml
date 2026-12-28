@@ -42,6 +42,7 @@ jobs:
           echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | sudo tee /etc/apt/sources.list.d/cloudflared.list
           sudo apt-get update -qq
           sudo apt-get install -y cloudflared
+          cloudflared --version
       - name: Deploy tested revision
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -56,8 +57,8 @@ jobs:
           [[ "$SSH_HOST" =~ ^[A-Za-z0-9.-]+$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
           : "${TUNNEL_SERVICE_TOKEN_ID:?}" "${TUNNEL_SERVICE_TOKEN_SECRET:?}"
           mkdir -p ~/.ssh
-          printf '%s\n' "${SSH_PRIVATE_KEY:?}" > ~/.ssh/athena
-          printf '%s\n' "${SSH_KNOWN_HOSTS:?}" > ~/.ssh/known_hosts
+          printf '%s\n' "${SSH_PRIVATE_KEY:?}" | tr -d '\r' > ~/.ssh/athena
+          printf '%s\n' "${SSH_KNOWN_HOSTS:?}" | tr -d '\r' > ~/.ssh/known_hosts
           cat > ~/.ssh/config <<EOF
           Host home-server
             HostName $SSH_HOST

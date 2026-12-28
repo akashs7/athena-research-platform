@@ -1,8 +1,13 @@
 """Package Athena application services and deploy over the home-server SSH alias."""
 import argparse
+import base64
+import http.client
 import io
+import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 import tarfile
 
 from lab_bundle import add_lab
@@ -49,6 +54,37 @@ def bundle(tracked=None):
     return data.getvalue()
 
 
+def diagnose_access(env):
+    """Check the same SSH WebSocket route without following redirects or logging headers."""
+    connection = http.client.HTTPSConnection(env["SSH_HOST"], timeout=12)
+    try:
+        connection.request("GET", "/", headers={
+            "CF-Access-Client-Id": env["TUNNEL_SERVICE_TOKEN_ID"],
+            "CF-Access-Client-Secret": env["TUNNEL_SERVICE_TOKEN_SECRET"],
+            "Connection": "Upgrade", "Upgrade": "websocket",
+            "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": base64.b64encode(os.urandom(16)).decode("ascii"),
+        })
+        response = connection.getresponse()
+        ray = response.getheader("CF-Ray") or ""
+        if not re.fullmatch(r"[a-fA-F0-9]{12,32}-[A-Z]{3}", ray):
+            ray = "unavailable"
+        code = response.status
+        if code == 101:
+            detail = "Upgrade succeeded on retry. Check cloudflared and SSH errors above."
+        elif code in (301, 302, 303, 307, 308, 401, 403):
+            detail = "Check Access logs, service token, SSH app Service Auth policy and edge rules."
+        elif code >= 500:
+            detail = "Check tunnel connector health and the SSH origin address and port."
+        else:
+            detail = "Verify SSH_HOST is the SSH tunnel hostname and WebSockets are enabled."
+        print(f"Cloudflare SSH probe HTTP {code}, Ray ID {ray}. {detail}", file=sys.stderr)
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        print(f"Cloudflare SSH probe failed ({type(exc).__name__}). Check DNS and TLS.", file=sys.stderr)
+    finally:
+        connection.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="rebuild and replace application containers")
@@ -67,9 +103,20 @@ def main():
         return
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     print("Deploying", revision, flush=True)
-    subprocess.run(["ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=60",
-                    "-o", "ServerAliveInterval=20", "home-server", REMOTE + revision],
-                   input=payload, check=True)
+    env = os.environ.copy()
+    actions = env.get("GITHUB_ACTIONS") == "true"
+    if actions:
+        for name in ("TUNNEL_SERVICE_TOKEN_ID", "TUNNEL_SERVICE_TOKEN_SECRET"):
+            env[name] = env.get(name, "").strip()
+            if not env[name] or not env[name].isascii() or any(c.isspace() for c in env[name]):
+                raise SystemExit(f"Invalid {name}. Paste only the token value.")
+    result = subprocess.run(["ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=60",
+                             "-o", "ServerAliveInterval=20", "home-server", REMOTE + revision],
+                            input=payload, env=env)
+    if result.returncode == 255 and actions and env.get("SSH_HOST"):
+        diagnose_access(env)
+    if result.returncode:
+        raise SystemExit(result.returncode)
 
 
 if __name__ == "__main__":

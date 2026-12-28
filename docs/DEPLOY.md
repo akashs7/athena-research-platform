@@ -105,6 +105,25 @@ After approval, check for **Verified release** and the expected SHA in the
 deploy job. Confirm the dashboard is protected, the worker is paused and
 the recorder shows the next session. A successful build alone is insufficient.
 
+## Troubleshoot a WebSocket handshake failure
+
+For SSH exit 255 the Actions runner makes one diagnostic WebSocket request
+to the configured SSH hostname. It does not follow redirects or retry deployment.
+Look for the HTTP status and Ray ID in the deploy job. The probe is a separate
+request and may differ from the original connection.
+
+- **302, 401 or 403** — Check Cloudflare Access authentication logs at the run
+  time, then security events for the Ray ID. Confirm the exact SSH hostname,
+  Service Auth policy assignment, selected service token and expiry. Ensure
+  both GitHub environment secrets belong to the same token. Keep the full
+  client ID, including its suffix. Copy values without quotes or header names.
+- **502 or another 5xx** — Inspect tunnel health and the route to the SSH daemon
+  from the connector. Keep public port forwarding disabled.
+- **101** — The second WebSocket upgrade succeeded. Check the earlier SSH error
+  for host key or public key rejection. Do not disable host verification.
+
+See [Cloudflare Tunnel troubleshooting](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/troubleshoot-tunnels/common-errors/).
+
 ## What changes
 
 The script checks both calendars and blocks deployment from 30 minutes before
