@@ -46,10 +46,45 @@ with mock-trained weights. From the repo root, using the project environment:
 python -m scripts.nifty_session replay 2026-12-28
 ```
 
-For isolated capture, run `python -m scripts.nifty_session record YYYY-MM-DD` during an approved session. Recording requires live Groww credentials and stops at close. The first run adds three
+For isolated capture, run `python -m scripts.nifty_session record YYYY-MM-DD` during an approved session. Recording requires live Groww credentials. The first run adds three
 tables via init_db. Use one recorder per database. It tracks the nearest three
 strikes of the nearest expiry and keeps prior subscriptions. Repeat
 `--retain SYMBOL` for contracts to restore after restarting.
+
+## Closing window
+
+The [NSE auction FAQ](https://nsearchives.nseindia.com/web/mediaattachment/2026-11/FAQs_for_CM_and_FO_FOR_CAS_2.0_20261109152618.pdf)
+describes the index calculation and session timings in questions 10–15.
+From 7 December 2026, regular equity closing auctions run from 15:30
+to 15:40 IST, followed by matching and confirmation through 15:45.
+Index derivatives generally trade to 15:45, with a 15:30 cutoff for
+expiring contracts on expiry day. Athena ends all option sampling at
+15:30 on regular days, regardless of expiry. This avoids using an assumed
+weekday or a contract that has stopped trading.
+
+| Regular session (IST) | Athena behavior |
+| --- | --- |
+| 09:15–15:30 | Continuous index and option sampling. Paper entry cutoff 15:20, scheduled exit request 15:25. |
+| 15:30–15:45 | Index only, stored as `groww_closing_index`. Existing worker, Lab and replay queries exclude this source. |
+| 15:47 | Begin replay and daily reconciliation. The separate paper account summary may be available earlier. |
+
+The extension applies only to allowlisted 09:15–15:30 sessions under
+the revised rules. Special sessions keep their configured end and a
+two-minute reporting delay. Do not extend the strategy calendar to 15:45.
+
+For each regular-session tick, compare its price against the Yahoo Finance
+minute low and high using exchange event time, rounded to two decimals.
+Missing ranges are counted separately. The original five-basis-point
+minute-close test remains in effect. The report records distinct post-close
+events and minutes covered. The latest fresh index event from 15:40 up to
+15:45 is a candidate, never an assumed auction print. Its price must match
+NSE to two decimals. No final tick, a mismatch or an unavailable daily file
+requires review. The published daily high or low can differ from the
+continuous range if the confirmed close sets that extreme.
+
+Verify the next regular report under Daily reconciliation. Check the
+event and receipt timestamps in the JSON, and investigate sparse updates
+before concluding that the broker distributes closing auction data.
 
 [Session allowlist](../config/sessions.json) covers Dec 28–31, 2026 and 251
 regular sessions in 2027 per [NSE/FAOP/78112](https://nsearchives.nseindia.com/content/circulars/FAOP78112.pdf).

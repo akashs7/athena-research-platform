@@ -15,6 +15,7 @@ from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSa
 from paper.broker import Book, Rules, paise
 from paper.readiness import paired_books
 from research.replay import IST, MINUTE, UTC, quality, session_bounds, utc
+from research.quotes import AUCTION_SOURCE, recording_end
 
 # Diagnostics, never a trading gate. Sampled ticks are not exchange closes.
 MAX_BPS = 5
@@ -34,12 +35,21 @@ def yahoo(start, end):
     if data["meta"]["symbol"] != "^NSEI" or data["meta"]["dataGranularity"] != "1m":
         raise ValueError("Unexpected instrument or interval")
     prices = {}
-    for epoch, close in zip(data["timestamp"], data["indicators"]["quote"][0]["close"], strict=True):
+    quote = data["indicators"]["quote"][0]
+    for i, (epoch, close) in enumerate(zip(data["timestamp"], quote["close"], strict=True)):
         at = datetime.fromtimestamp(epoch, UTC)
         if start <= at < end and close is not None:
             if at.second or at.microsecond or at in prices or not math.isfinite(close) or close <= 0:
                 raise ValueError("Invalid reference candle")
-            prices[at] = close
+            bar = {"close": close}
+            for key in ("open", "high", "low"):
+                values = quote.get(key) or []
+                value = values[i] if i < len(values) else None
+                if value is not None and math.isfinite(value) and value > 0:
+                    bar[key] = round(value, 2)
+            if "low" in bar and "high" in bar and not bar["low"] <= round(close,2) <= bar["high"]:
+                raise ValueError("Invalid reference range")
+            prices[at] = bar
     return prices
 
 
@@ -72,7 +82,7 @@ def label(at):
     return at.astimezone(IST).strftime("%H:%M")
 
 
-def scan(session, start, end):
+def scan(session, start, end, bars=None):
     expected = {start+i*MINUTE for i in range((end-start)//MINUTE)}
     ticks = session.scalars(select(IndexSample).where(IndexSample.source=="groww",
         IndexSample.simulated.is_(False), IndexSample.observed_at >= start,
@@ -100,8 +110,17 @@ def scan(session, start, end):
     if gaps[-1] > 6:
         interruptions.append(dict(after=previous.isoformat(), seconds=round(gaps[-1], 3)))
     closes = {}
+    outside, checked, examples = 0, 0, []
     for event, price in sorted(prices.values(), key=lambda pair: pair[0]):
         closes[minute(event)] = price
+        bar = (bars or {}).get(minute(event), {})
+        if "low" in bar and "high" in bar:
+            checked += 1
+            if not bar["low"] <= round(price, 2) <= bar["high"]:
+                outside += 1
+                if len(examples) < 10:
+                    examples.append(dict(event_at=event.isoformat(), price=price,
+                                         low=bar["low"], high=bar["high"]))
     values = [p for _, p in prices.values()]
     sampled = dict(open=values[0], high=max(values), low=min(values), closing=values[-1]) if values else {}
     rows = session.execute(select(QuoteSample, InstrumentVersion).join(InstrumentVersion).where(
@@ -148,6 +167,8 @@ def scan(session, start, end):
             liquid.add(minute(seen))
             paired += 1
     return dict(expected_minutes=len(expected), index_samples=len(prices), depth_samples=total,
+                tick_ranges=dict(checked=checked, inside=checked-outside, outside=outside,
+                                 unchecked=len(prices)-checked, examples=examples),
                 missing_index_ist=sorted(map(label, expected-closes.keys())),
                 missing_depth_ist=sorted(map(label, expected-batches)),
                 no_liquid_pair_ist=sorted(map(label, expected-liquid)),
@@ -171,16 +192,47 @@ def reference(loader, *args):
         return {}, str(getattr(exc, "code", type(exc).__name__))
 
 
+def closing_observations(session, close, stop):
+    """Passive index events only. A poll does not establish a new exchange event."""
+    last, minutes = None, set()
+    invalid = polls = 0
+    seen_events = set()
+    for tick in session.scalars(select(IndexSample).where(
+            IndexSample.source == AUCTION_SOURCE, IndexSample.simulated.is_(False),
+            IndexSample.observed_at >= close, IndexSample.observed_at < stop
+    ).order_by(IndexSample.event_at, IndexSample.observed_at)):
+        event, observed = utc(tick.event_at), utc(tick.observed_at)
+        if (event < close or not 0 <= (observed-event).total_seconds() <= 10
+                or not math.isfinite(tick.price) or tick.price <= 0):
+            invalid += 1
+            continue
+        polls += 1
+        if event in seen_events:
+            continue
+        seen_events.add(event)
+        minutes.add(minute(event))
+        last = dict(event_at=event.isoformat(), observed_at=observed.isoformat(), price=tick.price)
+    return dict(start=close.isoformat(), end_exclusive=stop.isoformat(), polls=polls,
+                unique_events=len(seen_events), invalid=invalid, minutes=len(minutes),
+                expected_minutes=(stop-close)//MINUTE, last=last,
+                final_candidate=last if seen_events and max(seen_events) >= close+10*MINUTE else None)
+
+
 def reconcile(market, day, calendar, now, replay=None):
     start, close = session_bounds(day, calendar)
     end = min(close, minute(now))
     if end <= start:
         raise ValueError("No completed minutes")
+    stop = recording_end(day, calendar, close)
+    bars, error = reference(yahoo, start, end)
+    refs = {at: bar["close"] for at,bar in bars.items()}
+    auction = None
     with Session(market) as session:
         if market.dialect.name == "postgresql":
             session.connection(execution_options={"isolation_level":"REPEATABLE READ"})
-        local, prices = scan(session, start, end)
-    refs, error = reference(yahoo, start, end)
+        local, prices = scan(session, start, end, bars)
+        if stop > close and now >= stop:
+            auction = closing_observations(session, close, stop)
     deviations = []
     for at in sorted(prices.keys() & refs.keys()):
         delta = prices[at]-refs[at]
@@ -194,7 +246,8 @@ def reconcile(market, day, calendar, now, replay=None):
                       outside_tolerance=len(outliers), outliers=outliers, comparisons=deviations,
                       missing_reference_ist=[label(start+i*MINUTE) for i in range(expected)
                                              if start+i*MINUTE not in refs])
-    daily, daily_error = reference(nse, day) if end == close else ({}, "not_due")
+    daily, daily_error = reference(nse, day) if now >= stop else ({}, "not_due")
+    fetched = datetime.now(UTC).isoformat() if daily else None
     daily_delta = {k: round(local["sampled_ohlc"][k]-v, 4) for k,v in daily.items()
                    if k in local["sampled_ohlc"]}
     flags = []
@@ -204,20 +257,47 @@ def reconcile(market, day, calendar, now, replay=None):
         flags.append("feed_quality")
     if outliers:
         flags.append("minute_deviations")
-    if any(abs(v)*10000/daily[k] > MAX_BPS for k,v in daily_delta.items()):
+    ranges = local["tick_ranges"]
+    if ranges["outside"]:
+        flags.append("tick_range_deviations")
+    if ranges["checked"] < MIN_COVERAGE*local["index_samples"]:
+        flags.append("insufficient_tick_ranges")
+    differences = [k for k,v in daily_delta.items() if abs(v)*10000/daily[k] > MAX_BPS]
+    if auction is not None:
+        candidate = auction["final_candidate"]
+        auction["verification"] = "pending_reference" if candidate else "no_final_tick"
+        if not candidate:
+            flags.append("closing_tick_unavailable")
+        elif daily:
+            delta = candidate["price"] - daily["closing"]
+            auction["difference_points"] = round(delta, 4)
+            auction["verification"] = "match" if round(delta, 2) == 0 else "mismatch"
+            if auction["verification"] == "mismatch":
+                flags.append("closing_tick_mismatch")
+        if auction["invalid"]:
+            flags.append("invalid_closing_ticks")
+        # The last continuous trade is not the daily close. A confirmed auction
+        # close can also establish a new daily extreme.
+        differences = [k for k in differences if k != "closing" and not (
+            k in ("high","low") and auction["verification"] == "match"
+            and daily[k] == daily["closing"] and
+            ((k == "high" and daily_delta[k] < 0) or (k == "low" and daily_delta[k] > 0)))]
+    if differences:
         flags.append("daily_deviations")
     if comparison["coverage"] < MIN_COVERAGE:
         flags.append("insufficient_minute_reference")
-    if end == close and not daily:
+    if now >= stop and not daily:
         flags.append("daily_reference_unavailable")
     if end == close and (not replay or not replay["deterministic"] or not replay["coverage_matches"]
                          or replay["differences"] != 0 or replay["unresolved"]
                          or replay["longest_worker_gap_seconds"] > 6
                          or (replay.get("forward") or {}).get("unresolved")):
         flags.append("replay_review")
-    status = "REVIEW" if flags else "INTRADAY" if end < close else "INDEX_MATCH"
+    status = "REVIEW" if flags else "INTRADAY" if now < stop else "INDEX_MATCH"
     return dict(day=day, generated_at=now.isoformat(), through_exclusive_ist=label(end),
                 status=status, flags=flags, local=local, minute_reference=comparison,
+                closing_observations=auction,
                 daily_reference=dict(source="NSE NIFTY 50 daily index report", error=daily_error,
+                                     retrieved_at=fetched, review_fields=differences,
                                      ohlc=daily, sampled_minus_official_points=daily_delta),
                 option_prices_independently_verified=False, review_required=True)

@@ -4,6 +4,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from research.quotes import recording_end, report_due
 
 import psycopg2
 if __package__:
@@ -78,12 +79,12 @@ def reconciliation(day: date | None = None):
         selected = str(day) if day else latest
         if day and selected not in closed:
             raise HTTPException(404, "Not a completed exchange session")
-        upcoming = min((v for v in closes.values() if v > now), default=None)
+        upcoming = min((report_due(d, calendar, v) for d,v in closes.items() if v > now), default=None)
         info = dict(days=days, latest=latest, day=selected, report=None,
-                    next_run=upcoming+timedelta(minutes=2) if upcoming else None)
+                    next_run=upcoming)
         if not selected:
             return dict(info, state="waiting")
-        due = closes[selected]+timedelta(minutes=2)
+        due = report_due(selected, calendar, closes[selected])
         info["scheduled"] = due
         data = json.loads(paths[selected].read_text()) if selected in paths else {}
         if not data.get("reconciliation"):
@@ -111,6 +112,7 @@ def session(day: date | None = None):
     scheduled = calendar.get(selected)
     opening, closing = scheduled or ("09:15", "15:30")
     start, end = [datetime.fromisoformat(selected+"T"+t).replace(tzinfo=IST) for t in (opening, closing)]
+    stop = recording_end(selected, calendar, end) if scheduled else end
     upcoming = next((d for d in sorted(calendar) if d+"T"+calendar[d][0] > now.strftime("%Y-%m-%dT%H:%M")), None)
     try:
         age = max(0, int(time.time()-Path("/heartbeat/pulse").stat().st_mtime))
@@ -153,6 +155,7 @@ def session(day: date | None = None):
         quotes.append([symbol,side,bid,ask,bs,qty,seen,quality])
     return dict(day=selected, days=sorted(set(calendar) | {str(now.date())}), now=now,
                 next=upcoming, hours=scheduled, heartbeat=age, active=bool(scheduled and start<=now<end),
+                observing_close=end <= now < stop,
                 ticks=sum(r[1] for r in series), samples=rows[0][-1] if rows else 0,
                 points=[[r[0],r[2]] for r in series], latest=series[-1][3] if series else None,
                 quotes=quotes)

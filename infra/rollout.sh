@@ -25,7 +25,7 @@ for name in ["recorder/src/config/sessions.json", sys.argv[1]]:
         sys.exit("Expired trading calendar")
     if day in cal:
         start, end = [datetime.fromisoformat(day+"T"+t).replace(tzinfo=now.tzinfo) for t in cal[day]]
-        if start-timedelta(minutes=30) <= now < end+timedelta(minutes=15):
+        if start-timedelta(minutes=30) <= now < end+timedelta(minutes=30):
             sys.exit("Deployment blocked during recording or close audit window")
 PY
     compose worker exec -T worker python -B - <<'PY'

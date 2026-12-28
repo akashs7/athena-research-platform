@@ -200,7 +200,11 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <article><small>Two replay runs</small><b id="replayResult"></b><small id="forwardDiff"></small></article>
 </div>
 <p id="reportFlags"></p>
-<div class="scroll"><table><thead><tr><th>NIFTY 50</th><th>Sampled</th><th>NSE official</th><th>Difference · pts</th></tr></thead><tbody id="reportPrices"></tbody></table></div>
+<div class="pair">
+<section><h3>Continuous session</h3><p id="tickRanges"></p><small id="captureQuality"></small></section>
+<section><h3>Closing observation</h3><p id="auctionStatus"></p><small id="auctionCoverage"></small></section>
+</div>
+<div class="scroll"><table><thead><tr><th>NIFTY 50</th><th>Continuous sample</th><th>NSE official</th><th>Difference · pts</th></tr></thead><tbody id="reportPrices"></tbody></table></div>
 <p id="officialNote"></p>
 <details><summary>Feed quality and replay details</summary>
 <p id="reportGaps"></p><p id="reportLatency"></p><p id="reportDepth"></p><p id="reportReplay"></p>
@@ -266,7 +270,7 @@ async function load(){
  put('worker',ok?'Online':'Check worker');put('pulse',d.heartbeat==null?'No heartbeat':'Heartbeat '+d.heartbeat+'s ago');
  put('db','Connected');put('ticks',fmt(d.ticks));put('samples',fmt(d.samples));put('contracts',d.quotes.length+' contracts observed');
  put('last',d.latest?'Last event '+clock(d.latest)+' IST':'No ticks recorded');
- el('market').classList.toggle('active',!!d.active);put('market',d.active?'Session open':d.hours?'Outside session':'No session scheduled');
+ el('market').classList.toggle('active',!!d.active);put('market',d.active?'Session open':d.observing_close?'Closing window · Index only':d.hours?'Outside session':'No session scheduled');
  put('next',d.next?'Next session · '+d.next:'No future session configured');
  put('range',d.hours?d.hours.join(' – ')+' IST':'Exchange time · IST');
  if(d.active&&(!d.latest||Date.parse(d.now)-Date.parse(d.latest)>30000))put('error','No fresh index data. Check the Groww feed.');
@@ -281,7 +285,10 @@ function addRow(id,cells){
 let reportVersion=0, dailyReport=null;
 const reportReasons={
  feed_quality:'Feed gaps or invalid observations',missing_index_or_paired_depth:'Missing index or paired options',
- minute_deviations:'Minute prices outside tolerance',daily_deviations:'Daily prices outside tolerance',
+ minute_deviations:'Minute prices outside tolerance',daily_deviations:'Daily differences to review',
+ tick_range_deviations:'Ticks outside reference ranges',insufficient_tick_ranges:'Insufficient minute ranges',
+ closing_tick_unavailable:'No fresh final index observation',closing_tick_mismatch:'Closing observation differs from NSE',
+ invalid_closing_ticks:'Invalid closing observations',
  insufficient_minute_reference:'Insufficient Yahoo Finance coverage',daily_reference_unavailable:'NSE daily figures unavailable',
  replay_review:'Replay or worker checks need review'
 };
@@ -300,10 +307,17 @@ function showDailyReport(data){
  put('replayResult',data.deterministic?'Identical':'Different');
  put('forwardDiff',data.differences==null?'No worker comparison':fmt(data.differences)+' worker mismatches');
  put('reportFlags',r.flags.map(k=>reportReasons[k]||k).join(' · '));
+ const ranges=q.tick_ranges,auction=r.closing_observations;
+ put('tickRanges',ranges?fmt(ranges.inside)+' of '+fmt(ranges.checked)+' ticks inside reference ranges · '+fmt(ranges.outside)+' outside · '+fmt(ranges.unchecked)+' unchecked':'Tick ranges unavailable in this report.');
+ put('captureQuality','First index delay '+(q.opening_delay_seconds==null?'unknown':fmt(q.opening_delay_seconds)+' s')+' · Missing depth '+fmt(q.issues.missing||0)+' · Stale depth '+fmt(q.issues.stale||0));
+ const labels={match:'Matches NSE',mismatch:'Differs from NSE',pending_reference:'Awaiting NSE',no_final_tick:'No fresh tick from 15:40 to 15:45'};
+ const last=auction?.final_candidate;
+ put('auctionStatus',auction?labels[auction.verification]+(last?' · '+fmt(last.price)+' at '+clock(last.event_at)+' IST':'')+(auction.difference_points!=null?' · '+fmt(auction.difference_points)+' pts':''):'No closing window data in this report.');
+ put('auctionCoverage',auction?auction.minutes+' / '+auction.expected_minutes+' minutes with fresh observations · '+auction.unique_events+' distinct index updates · '+auction.invalid+' invalid':'');
  el('reportPrices').replaceChildren();
- for(const [k,label] of Object.entries({open:'Open',high:'High',low:'Low',closing:'Close'}))
+ for(const [k,label] of Object.entries({open:'Open',high:'High',low:'Low',closing:'Last tick vs close'}))
   addRow('reportPrices',[label,fmt(q.sampled_ohlc[k]),fmt(n.ohlc[k]),fmt(n.sampled_minus_official_points[k])]);
- put('officialNote',n.error?'NSE daily values unavailable. Any later revision will appear here automatically.':'Sampled ticks can miss intraday extremes. The final tick is not the official close.');
+ put('officialNote',n.error?'NSE daily values unavailable. Any later revision will appear here automatically.':'Continuous sampling can miss extremes. The official close includes the closing process.'+(n.review_fields?.length?' Review: '+n.review_fields.join(', ')+'.':'')+(n.retrieved_at?' NSE retrieved '+local(n.retrieved_at)+' IST.':''));
  const gaps=list=>list.length?list.slice(0,8).join(', ')+(list.length>8?' …':''):'none';
  put('reportGaps','Missing index minutes (IST): '+gaps(q.missing_index_ist)+' · Missing depth: '+gaps(q.missing_depth_ist)+' · No liquid pair: '+gaps(q.no_liquid_pair_ist));
  const lag=x=>x?fmt(x.p95)+' s':'—';

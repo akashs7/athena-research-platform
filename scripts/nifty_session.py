@@ -7,6 +7,7 @@ from pathlib import Path
 from data_platform.groww_client import GrowwClient, WARMUP, nifty_depth_stream
 from data_platform.storage.db import init_db, get_session
 from research.replay import UTC, replay, session_bounds, store, store_index
+from research.quotes import AUCTION_SOURCE, recording_end
 
 
 def diagnostic(kind, **fields):
@@ -25,15 +26,21 @@ def main():
         parser.error("No approved trading session for this date")
     start, end = session_bounds(args.day, calendar)
     if args.action == "record":
-        if not start - WARMUP <= datetime.now(UTC) < end:
+        stop = recording_end(args.day, calendar, end)
+        if not start - WARMUP <= datetime.now(UTC) < stop:
             parser.error("Outside approved session")
         init_db()
         pending, received = {}, set()
         for observed, spot, books in nifty_depth_stream(
-                GrowwClient(), start, end, args.retain, diagnostic=diagnostic):
+                GrowwClient(), start, end, args.retain, diagnostic=diagnostic, observe_until=stop):
             if Path("/heartbeat").is_dir():
                 Path("/heartbeat/pulse").touch()
             with get_session() as session:
+                if observed >= end:
+                    if observed < stop:
+                        store_index(session, AUCTION_SOURCE, observed, spot, simulated=False,
+                                    start=end, diagnostic=diagnostic)
+                    continue
                 store_index(session, "groww", observed, spot, simulated=False,
                             start=start, diagnostic=diagnostic)
                 for terms, book in books:

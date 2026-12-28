@@ -141,7 +141,8 @@ See [Cloudflare Tunnel troubleshooting](https://developers.cloudflare.com/cloudf
 ## What changes
 
 The script checks both calendars and blocks deployment from 30 minutes before
-open through 15 minutes after close. It requires a paused, flat worker with no
+open until 30 minutes after the strategy close (16:00 IST on regular days).
+This protects the 15:45 capture cutoff and 15:47 audit start. It requires a paused, flat worker with no
 unresolved exposure or queued commands. It builds two commit-tagged images on
 the server using Docker's build cache. The worker and validator share the
 recorder image and mount their own code. The dashboard uses the web image.

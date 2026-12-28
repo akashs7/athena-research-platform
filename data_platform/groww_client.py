@@ -320,7 +320,7 @@ class GrowwClient:
 WARMUP = timedelta(minutes=2)
 
 
-def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None):
+def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, observe_until=None):
     """Prepare the index early, then select strikes only from in-session ticks."""
     from research.quotes import parse_index
 
@@ -363,12 +363,21 @@ def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None):
         while (remaining := (start - datetime.now(timezone.utc)).total_seconds()) > 0:
             time.sleep(min(remaining, 5))
         stage("sampling")
-        while start <= datetime.now(timezone.utc) < end:
+        stop = observe_until or end
+        while start <= datetime.now(timezone.utc) < stop:
             spot = feed.get_index_value()
             for key in ("NSE", "CASH", "NIFTY"):
                 spot = spot.get(key) if isinstance(spot, dict) else None
             wanted = set(retained)
             now = datetime.now(timezone.utc)
+            if now >= end:
+                if active:
+                    feed.unsubscribe_market_depth(list(active.values()))
+                    active.clear()
+                if now < stop:
+                    yield now, spot, []
+                time.sleep(3)
+                continue
             _, price, reason = parse_index(spot, now, start)
             if not reason:
                 near = sorted(strikes, key=lambda k: abs(k - price))[:3]

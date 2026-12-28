@@ -28,6 +28,7 @@ def run():
     from data_platform.storage.db import engine
     from data_platform.groww_client import GrowwClient, IST, WARMUP
     from research.replay import session_bounds
+    from research.quotes import recording_end
     from scripts.nifty_session import main
 
     if GrowwClient().mock_mode:
@@ -54,7 +55,7 @@ def run():
         today = now.astimezone(IST).date().isoformat()
         if today in calendar:
             start, end = session_bounds(today, calendar)
-            if start - WARMUP <= now < end:
+            if start - WARMUP <= now < recording_end(today, calendar, end):
                 print("Preparing recorder", today, now.isoformat())
                 sys.argv = ["nifty_session", "record", today]
                 main()

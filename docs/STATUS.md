@@ -1,26 +1,28 @@
 # Project Status
 
-**28 December 2026, 15:59 IST | Closed, paper worker paused, REVIEW.**
+**28 December 2026 | Closed, paper worker paused, REVIEW.**
 First [closing report](https://athena.s7labs.dev/#reconciliation) published.
-NSE daily figures and independent option price/size verification remain open.
+NSE daily figures arrived on retry. The [intraday audit](NIFTY_AUDIT_2026-12-28.md)
+explains the close difference. Independent option verification remains open.
 
 | Workstream | Verified | Still open |
 |---|---|---|
-| A: readiness | All 375 minutes sampled, 7,330/7,339 worker checks passed, gaps reviewed below | NSE daily figures, independent option verification and next-session startup checks |
+| A: readiness | All 375 minutes sampled, 7,330/7,339 worker checks passed, gaps reviewed below | Closing-window capture, option verification and next-session startup checks |
 | B: intelligence | First real close report published and reconciled with the paused ledger | External notifications not configured |
 | C: research | Two identical real-session replays; all 4,801 post-fix observations matched | Confirm full-session parity without a mid-session rollout |
-| D: operations | Cloudflare Access and [GitHub deployment](https://github.com/akashs7/athena-research-platform/actions/runs/52288788487) verified for 043799f | Phone acceptance, recovery drills and new Operations dashboard verification |
+| D: operations | Cloudflare Access and [GitHub deployment](https://github.com/akashs7/athena-research-platform/actions/runs/52294113548) verified for d2fe818 | Phone acceptance and recovery drills |
 
-**Before enabling entries:** check the NSE retry and compare a time-matched
+**Before enabling entries:** review the next full session and compare a time-matched
 near-ATM call/put pair with broker depth. Passing feed checks does not start
 the worker. See the [task checklist](DELIVERY_PLAN.md).
 
 ## Operations and Lab rollout checks
 
-The next release adds an authenticated Operations tab and cross-session Lab
-metrics. After deployment, check the displayed revision, wait for two CPU
-samples and confirm heartbeat ages. Verify that the 28 December timeline
-shows paused observations without invented orders. Compare the next opening
+The Operations tab and cross-session Lab metrics are deployed. The 28 December
+timeline showed 375 paused observations. The next release adds the
+[index-only closing window](OPERATIONS.md#closing-window) and moves the
+regular-session audit to 15:47 IST. Earlier times below describe historical
+deployments. Compare the next opening
 snapshot and closing summary with the worker and the reconciliation report.
 External notifications remain deferred.
 

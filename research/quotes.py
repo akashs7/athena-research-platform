@@ -1,6 +1,20 @@
 """Validation shared by subscription selection and persistence."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import isfinite
+
+
+AUCTION_SOURCE = "groww_closing_index"
+
+
+def recording_end(day, calendar, close):
+    """Extend only scheduled regular sessions under the revised NSE auction rules."""
+    if day >= "2026-12-07" and tuple(calendar[day]) == ("09:15", "15:30"):
+        return close + timedelta(minutes=15)
+    return close
+
+
+def report_due(day, calendar, close):
+    return recording_end(day, calendar, close) + timedelta(minutes=2)
 
 
 def parse_index(spot, observed, start=None):
