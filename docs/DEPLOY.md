@@ -105,6 +105,20 @@ After approval, check for **Verified release** and the expected SHA in the
 deploy job. Confirm the dashboard is protected, the worker is paused and
 the recorder shows the next session. A successful build alone is insufficient.
 
+## Test dependencies and caching
+
+The test job uses Python 3.12 and installs `requirements-test.txt` into a
+fresh virtual environment. The first successful test job populates the pip
+download cache. [actions/setup-python](https://github.com/actions/setup-python#caching-packages-dependencies)
+restores it on subsequent runs using the test requirements file as part of
+the cache key. Check **Set up Python and restore pip cache** in the job log.
+Pip still installs packages and checks dependencies on each run.
+
+Add dependencies needed by the tests to `requirements-test.txt`. The full
+`requirements.txt` includes that file and adds the optional research tools,
+server and migration dependencies. Docker builds on the home server use
+their own layer cache.
+
 ## Troubleshoot a WebSocket handshake failure
 
 For SSH exit 255 the Actions runner makes one diagnostic WebSocket request

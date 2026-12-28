@@ -1,0 +1,14 @@
+# Dependencies shared by the offline test suite and full development setup.
+growwapi==1.5.0
+pyotp
+pandas
+numpy
+SQLAlchemy>=2.0
+pydantic-settings
+python-dotenv
+vaderSentiment
+pytest
+psycopg2-binary>=2.9,<3
+fastapi
+httpx==0.29.0
+PyJWT[crypto]>=2.10.1,<3
