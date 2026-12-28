@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from paper.broker import Broker, Rules, events
 from paper.decision import observation
+from paper import operations
 from paper.readiness import record_check
 from paper.reconciliation import MIN_COVERAGE, reconcile
 from paper.replay import run_session
@@ -143,6 +144,11 @@ def main():
     print("Monitoring intraday and post-close reconciliation; no forward writes")
     while True:
         now = datetime.now(UTC)
+        try:
+            operations.update(market, ledger, calendar, now, Path("/reports"))
+        except Exception as exc:
+            # Keep daily reconciliation independent of supplementary reporting.
+            print("Operations report failed:", type(exc).__name__, flush=True)
         for day in sorted(calendar, reverse=True):
             update_report(market, ledger, day, calendar, now, Path("/reports"))
         Path("/reports/pulse").touch()

@@ -9,13 +9,22 @@ NSE daily figures and independent option price/size verification remain open.
 | A: readiness | All 375 minutes sampled, 7,330/7,339 worker checks passed, gaps reviewed below | NSE daily figures, independent option verification and next-session startup checks |
 | B: intelligence | First real close report published and reconciled with the paused ledger | External notifications not configured |
 | C: research | Two identical real-session replays; all 4,801 post-fix observations matched | Confirm full-session parity without a mid-session rollout |
-| D: operations | Cloudflare Access sign-in confirmed | Phone acceptance, recovery drills, resource checks and [manual deployment workflow setup](DEPLOY.md) |
+| D: operations | Cloudflare Access and [GitHub deployment](https://github.com/akashs7/athena-research-platform/actions/runs/52288788487) verified for 043799f | Phone acceptance, recovery drills and new Operations dashboard verification |
 
 **Before enabling entries:** check the NSE retry and compare a time-matched
 near-ATM call/put pair with broker depth. Passing feed checks does not start
 the worker. See the [task checklist](DELIVERY_PLAN.md).
 
-## Recorder, validator and dashboard deployed ? 28 December 2026
+## Operations and Lab rollout checks
+
+The next release adds an authenticated Operations tab and cross-session Lab
+metrics. After deployment, check the displayed revision, wait for two CPU
+samples and confirm heartbeat ages. Verify that the 28 December timeline
+shows paused observations without invented orders. Compare the next opening
+snapshot and closing summary with the worker and the reconciliation report.
+External notifications remain deferred.
+
+## Recorder, validator and dashboard deployed — 28 December 2026
 
 98 local tests passed. The recorder passed database, Groww login and NIFTY
 contract discovery checks and entered standby for 29 December. Validator and

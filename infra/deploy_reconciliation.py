@@ -7,7 +7,7 @@ import tarfile
 root = Path(__file__).resolve().parents[1]
 archive = io.BytesIO()
 with tarfile.open(fileobj=archive, mode="w:gz") as tar:
-    for name in ("validation.py", "reconciliation.py"):
+    for name in ("validation.py", "reconciliation.py", "operations.py"):
         tar.add(root/"paper"/name, name)
 
 remote = r"""
@@ -19,6 +19,7 @@ tar -xzf - -C "$stage"
 mkdir "$stage/old"
 cp src/paper/validation.py "$stage/old/"
 if test -f src/paper/reconciliation.py; then cp src/paper/reconciliation.py "$stage/old/"; fi
+if test -f src/paper/operations.py; then cp src/paper/operations.py "$stage/old/"; fi
 echo "Rollback source: $stage/old"
 before=$(docker inspect -f '{{.State.StartedAt}}' athena-paper-worker-1 athena-recorder-recorder-1)
 rollback() {
@@ -29,7 +30,7 @@ rollback() {
     exit 1
 }
 trap rollback ERR
-cp "$stage"/reconciliation.py "$stage"/validation.py src/paper/
+cp "$stage"/reconciliation.py "$stage"/validation.py "$stage"/operations.py src/paper/
 echo 'Restarting validation only'
 docker compose restart -t 3 validation
 docker compose exec -T validation python -B -u - <<'PY'

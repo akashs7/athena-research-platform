@@ -33,6 +33,7 @@ jobs:
       - name: Test and preview release
         run: |
           .venv/bin/python -m pytest -q
+          node tests/session_metrics.cjs
           bash -n infra/rollout.sh
           .venv/bin/python infra/deploy.py
 

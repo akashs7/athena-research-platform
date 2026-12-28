@@ -21,7 +21,7 @@ def deploy(monkeypatch):
 def test_package(deploy):
     with tarfile.open(fileobj=io.BytesIO(deploy.bundle())) as tar:
         names = set(tar.getnames())
-        assert {"worker/src/paper/validation.py", "worker/src/research/quotes.py",
+        assert {"worker/src/paper/validation.py", "worker/src/paper/operations.py", "worker/src/research/quotes.py",
                 "monitor/src/runtime/research/quotes.py", "recorder/src/config/sessions.json",
                 "recorder/src/scripts/recorder_service.py", "rollout.sh"} <= names
         assert not any(".env" in n or "/data/" in n or n.endswith((".key", ".log")) for n in names)

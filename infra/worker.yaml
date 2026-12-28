@@ -36,6 +36,7 @@ services:
       - ../app.secret:/password:ro
       - ../recorder/src/config/sessions.json:/sessions.json:ro
       - ./reports:/reports
+      - ../monitor/heartbeat:/heartbeat:ro
     healthcheck:
       test: ["CMD","python","-B","-c","import os,time; assert time.time()-os.stat('/reports/pulse').st_mtime < 600"]
       interval: 15s

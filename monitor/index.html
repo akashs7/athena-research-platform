@@ -56,6 +56,10 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 #reportBody small{display:block}#reportBody details{margin:14px 0}
 #reportJump{color:var(--blue);text-decoration:none;font-size:14px}
 #reportJump:hover{text-decoration:underline}
+.checks{display:flex;gap:8px;flex-wrap:wrap}.timelineScroll{max-height:520px;margin:16px 0}.timelineScroll thead{position:sticky;top:0;background:var(--panel)}
+#scores svg,#periodPlot svg{width:100%;display:block}#periodRows button{padding:3px 8px;min-height:32px;color:var(--blue)}
+.tabs{overflow-x:auto}#releaseId{font-size:22px}#opsPage .title{gap:10px}
+@media(max-width:600px){.tabs{justify-content:flex-start;gap:15px}.tabs button{flex-shrink:0}#opsPage .title button{padding:6px}}
 </style>
 <header><nav><div class="brand"><svg class="owl" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" aria-hidden="true">
   <defs>
@@ -89,9 +93,34 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
   <path fill="#ae753c" d="M100 2L117 41 100 30ZM100 86L114 91 100 115Z"/>
   <path fill="#f6d590" d="M97 120L100 125 103 120V175L100 181 97 175Z"/>
 </svg>ATHENA</div>
-<div class="tabs"><button id="marketTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Market monitor</button><button id="paperTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M11 12v2h2v-2"/></svg>Paper portfolio</button><button id="labTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6 M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3 M8 14h8"/></svg>Research Lab</button></div>
+<div class="tabs"><button id="marketTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Market monitor</button><button id="paperTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M11 12v2h2v-2"/></svg>Paper portfolio</button><button id="labTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6 M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3 M8 14h8"/></svg>Research Lab</button><button id="opsTab">Operations</button></div>
 <div class="tools"><span class="tag">PAPER</span><button id="theme" aria-label="Toggle light and dark theme" title="Change theme"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0"/></svg></button><button id="logout">Sign out</button></div></nav></header>
 <main>
+<div id="opsPage" hidden>
+<div class="row title"><h1>Operations</h1><button id="opsRefresh">Refresh</button></div>
+<p id="opsState" role="status">Loading health checks…</p>
+<div id="opsBody" hidden>
+<div class="grid">
+<article><small>CPU busy</small><b id="cpuUse"></b><small id="loadAvg"></small></article>
+<article><small>Memory used</small><b id="ramUse"></b><small>Linux host</small></article>
+<article><small>Report disk</small><b id="diskUse"></b><small id="diskFree"></small></article>
+<article><small>Verified release</small><b id="releaseId"></b><small id="releaseTime"></small></article>
+</div>
+<section><div class="row"><h2>Service checks</h2><span id="opsFlag" class="tag"></span></div>
+<p id="opsPulse"></p><div class="checks" id="liveChecks"></div></section>
+<div class="row title"><h2>Session reports · IST</h2><div><select aria-label="Report session" id="opsDate"></select> <button id="opsDownload">Export JSON</button></div></div>
+<div class="pair">
+<section><h2>Before open</h2><p id="openingNote"></p><div class="checks" id="openChecks"></div></section>
+<section><h2>After close</h2><p id="closingNote"></p><small id="closeChecks"></small></section>
+</div>
+<section>
+<div class="row"><h2>Decision timeline</h2><select id="actionFilter" aria-label="Filter by action"></select></div>
+<p id="timelineNote"></p>
+<div id="scores"></div><small id="scoreKey"></small>
+<p id="rejectionNote"></p>
+<div class="scroll timelineScroll"><table><thead><tr><th>Time · IST</th><th>Action</th><th>Reason</th><th>Score</th><th>Index</th><th>Contract</th><th>Failed checks</th></tr></thead><tbody id="timelineRows"></tbody></table></div>
+<div class="row"><button id="older">Older</button><small id="pageCount"></small><button id="newer">Newer</button></div>
+</section></div></div>
 <div id="labPage" hidden>
 <div class="row title"><h1>Research Lab</h1><span class="tag">Replay only · Isolated from paper trading</span></div>
 <section>
@@ -115,6 +144,12 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div id="results" hidden>
 <section><div class="row"><h2 id="runTitle"></h2><button id="exportLab">Export JSON</button></div>
 <p id="runNote"></p><div class="scroll"><table><thead><tr><th>Strategy</th><th>Closed trades</th><th>Win rate</th><th>Fees</th><th>Closed net</th><th>Worst daily drawdown</th></tr></thead><tbody id="comparison"></tbody></table></div></section>
+<section><h2>Session comparison</h2>
+<p>Green · Weighted &nbsp; Purple · EMA. Each session starts with fresh capital. Cumulative net adds daily results without compounding. Close drawdown measures declines between session closes.</p>
+<div id="periodPlot"></div>
+<div class="scroll"><table><thead><tr><th>Strategy</th><th>Active days</th><th>Profitable days</th><th>Net / trade</th><th>Close drawdown</th></tr></thead><tbody id="periodStats"></tbody></table></div>
+<p>Select a date to inspect its fills and decision reasons. Incomplete sessions suppress period returns.</p>
+<div class="scroll"><table><thead><tr><th>Session</th><th>Eligible minutes</th><th>Weighted net</th><th>Running net</th><th>EMA net</th><th>Running net</th></tr></thead><tbody id="periodRows"></tbody></table></div></section>
 <section><div class="row"><h2>Session detail</h2><select aria-label="Inspect session" id="inspectDay"></select></div>
 <p id="qualityNote"></p><div id="labChart"></div><small id="curveNote"></small>
 <p id="rejections"></p></section>
@@ -200,7 +235,7 @@ async function api(url,options={}){
  if(res.status===401){location.reload();throw Error('Expired')}
  return res
 }
-const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json','X-Athena':'paper'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json','X-Athena':'paper'},body:JSON.stringify(body),signal:AbortSignal.timeout(path==='/api/lab/run'?120000:10000)});
 el('logout').onclick=async()=>{const r=await post('/logout',{});if(r.ok&&(await r.json()).redirect)location.assign('/cdn-cgi/access/logout');else location.reload()};
 let pending=sessionStorage.getItem('command');
 function uniqueID(){
@@ -407,7 +442,48 @@ function detail(){
  put('noFills',el('labFills').rows.length?'':'No fills in this session.');
 }
 el('inspectDay').onchange=detail;
+function aggregateSessions(sessions){
+ const complete=sessions.every(s=>s.coverage.eligible>0&&s.results.every(r=>!r.unresolved));
+ return sessions[0].results.map((r,i)=>{
+  let net=0,peak=0,drawdown=0,trades=0,wins=0,fees=0,positive=0,active=0;
+  const series=sessions.map(s=>{
+   const day=s.results[i],change=day.net??0;
+   trades+=day.trades;wins+=day.wins;fees+=day.fees;
+   if(day.trades)active++;if(change>0)positive++;
+   net+=change;peak=Math.max(peak,net);drawdown=Math.max(drawdown,peak-net);
+   const valid=s.coverage.eligible>0&&!day.unresolved;
+   return {day:s.day,trades:day.trades,eligible:s.coverage.eligible,minutes:s.coverage.minutes,
+    net:valid?change:null,cumulative:complete?net:null,complete:valid};
+  });
+  return {strategy:r.strategy,series,trades,wins,fees,active,positive,
+   expectancy:complete&&trades?net/trades:null,closeDrawdown:complete&&trades?drawdown:null};
+ });
+}
+function sessionAnalysis(){
+ const a=aggregateSessions(runs);
+ el('periodStats').replaceChildren();el('periodRows').replaceChildren();
+ for(const r of a)addRow('periodStats',[r.strategy,r.active+' / '+runs.length,r.positive,money(r.expectancy),money(r.closeDrawdown)]);
+ a[0].series.forEach((s,i)=>{
+  const row=el('periodRows').insertRow(),button=document.createElement('button');
+  button.textContent=s.day;button.onclick=()=>{el('inspectDay').value=i;detail();el('inspectDay').scrollIntoView({block:'center'})};
+  row.insertCell().append(button);
+  row.insertCell().textContent=s.eligible+' / '+s.minutes;
+  for(const r of a){
+   const day=r.series[i];row.insertCell().textContent=!day.complete?'Incomplete':day.trades?money(day.net):'No trades';
+   row.insertCell().textContent=money(day.cumulative);
+  }
+ });
+ const chart=el('periodPlot');chart.replaceChildren();
+ if(runs.length<2||!a.some(r=>r.trades)||a[0].series[0].cumulative==null)return;
+ const values=[0,...a.flatMap(r=>r.series.map(x=>x.cumulative))],hi=Math.max(...values),lo=Math.min(...values);
+ const y=v=>10+122*(hi-v)/Math.max(1,hi-lo);
+ chart.innerHTML='<svg viewBox="0 0 980 150" aria-label="Cumulative net by session close"><path d="M8 '+y(0)+'H972" stroke="var(--line)"/>'+a.map((r,i)=>{
+  const points=[0,...r.series.map(p=>p.cumulative)].map((v,n)=>(8+964*n/runs.length)+','+y(v));
+  return '<polyline fill="none" stroke="'+(i?'var(--purple)':'var(--mint)')+'" stroke-width="3" points="'+points.join(' ')+'"/>';
+ }).join('')+'</svg>';
+}
 function renderLab(){
+ sessionAnalysis();
  const first=runs[0],r=first.rules;
  put('runTitle',first.demo?'Synthetic demo · Not performance':'Recorded replay · '+runs.length+' sessions');
  const incomplete=runs.filter(d=>!d.coverage.eligible||d.results.some(b=>b.unresolved));
@@ -446,11 +522,89 @@ el('theme').onclick=()=>{
  root.dataset.theme=root.dataset.theme==='light'?'dark':'light';
  try{localStorage.setItem('athena-theme',root.dataset.theme)}catch{}
 };
+let opsReport=null,opsPageIndex=0,opsVersion=0;
+function drawChecks(id,checks){
+ const box=el(id);box.replaceChildren();
+ for(const [label,ok] of Object.entries(checks||{})){
+  const item=document.createElement('span');item.className='tag '+(ok?'active':'warn');
+  item.textContent=(ok?'✓ ':'Review · ')+label;box.append(item);
+ }
+}
+function timelinePage(){
+ const filter=el('actionFilter').value;
+ const list=(opsReport?.timeline?.rows||[]).filter(p=>!filter||p.action===filter).reverse();
+ const size=40;opsPageIndex=Math.min(opsPageIndex,Math.max(0,Math.ceil(list.length/size)-1));
+ const start=opsPageIndex*size;el('timelineRows').replaceChildren();
+ for(const p of list.slice(start,start+size)){
+  addRow('timelineRows',[clock(p.at),p.action,p.reason,p.score?.toFixed(3)??'—',fmt(p.spot),p.symbol||'—',p.failed.join(', ')||'—']);
+ }
+ el('older').disabled=start+size>=list.length;el('newer').disabled=!start;
+ put('pageCount',list.length?(start+1)+'–'+Math.min(start+size,list.length)+' of '+list.length:'No matching events');
+}
+function renderOps(d){
+ const live=d.live,r=live?.resources||{},pct=v=>v==null?'—':fmt(v)+'%',age=v=>v==null?'unavailable':v+' s';
+ const elapsed=(Date.parse(d.now)-Date.parse(live?.generated_at))/1000;
+ const fresh=elapsed>=0&&elapsed<150;
+ put('opsState',live?(fresh?'Sampled ':'Stale snapshot · ')+local(live.generated_at)+' IST · Refreshes every minute':'Awaiting validator snapshot');
+ put('cpuUse',pct(r.cpu_pct));put('loadAvg','1 min load · '+fmt(r.load_1m));
+ put('ramUse',pct(r.memory_pct));put('diskUse',pct(r.disk_pct));put('diskFree',fmt(r.free_gib)+' GiB available');
+ put('releaseId',d.release?.revision?.slice(0,8)||'—');
+ put('releaseTime',d.release?local(d.release.verified_at)+' IST':'No deployment record');
+ put('opsFlag',fresh?live.status:'Check validator');el('opsFlag').className='tag '+(fresh&&live.status==='OK'?'active':'warn');
+ put('opsPulse','Worker '+(live?.mode||'unknown')+' · Heartbeat ages at sample · Worker '+age(live?.worker_age)+' · Recorder '+age(live?.recorder_age));
+ drawChecks('liveChecks',live?.checks);
+ const day=el('opsDate');day.replaceChildren(new Option('Latest session',''),...d.days.map(x=>new Option(x,x)));
+ day.value=d.selected;el('opsDownload').disabled=!d.day;
+ const o=d.opening,s=d.summary,t=d.timeline;
+ put('openingNote',o?o.day+' · '+clock(o.generated_at)+' · '+o.status+' · Worker '+(o.mode||'unknown'):'No pre-market snapshot for this session.');
+ drawChecks('openChecks',o?.checks);
+ put('closingNote',s?s.day+' · '+(s.actions.SELL||0)+' closed trades · Realised '+money(s.realised)+' · Fees '+money(s.fees)+' · Drawdown '+money(s.drawdown):'No forward closing summary for this session.');
+ put('closeChecks',s?[(s.exposure?'Review open exposure':'Flat at close'),s.coverage?s.coverage.passed+'/'+s.coverage.samples+' checks passed':'No coverage data'].join(' · '):'');
+ const filter=el('actionFilter'),old=filter.value;
+ filter.replaceChildren(new Option('All actions',''),...Object.entries(t?.actions||{}).map(([k,n])=>new Option(k+' · '+n,k)));
+ if(t?.actions?.[old])filter.value=old;
+ put('timelineNote',t?t.day+' · Updated '+clock(t.generated_at)+' · OBSERVE marks a decision checkpoint without a forward ledger action.':'No timeline available.');
+ const reasons=Object.entries(t?.rejections||{});
+ const waits=Object.entries(t?.waits||{});
+ put('rejectionNote',!t?'':[(reasons.length?'Blocked or cancelled · '+reasons.map(([k,v])=>k+' × '+v).join(' · '):'No blocks or cancellations recorded.'),
+  waits.length?'Waits · '+waits.map(([k,v])=>k+' × '+v).join(' · '):''].filter(Boolean).join(' / '));
+ const rows=t?.rows||[],points=rows.filter(p=>Number.isFinite(p.score));
+ el('scores').replaceChildren();
+ if(points.length){
+  const first=Date.parse(rows[0].at),span=Math.max(1,Date.parse(rows.at(-1).at)-first);
+  const marks=points.map(p=>'<circle cx="'+(6+968*(Date.parse(p.at)-first)/span)+'" cy="'+(60-52*p.score)+'" r="2.6" fill="'+(p.score>=0?'var(--mint)':'var(--purple)')+'"><title>'+clock(p.at)+' · '+p.score.toFixed(3)+'</title></circle>').join('');
+  el('scores').innerHTML='<svg viewBox="0 0 980 120" aria-label="Forward scores from minus one to one"><path d="M0 60H980" stroke="var(--line)"/>'+marks+'</svg>';
+ }
+ put('scoreKey',points.length?'Signal score · '+clock(rows[0].at)+' – '+clock(rows.at(-1).at)+' · Green ≥ 0 · Purple < 0 · Missing scores left blank':'');
+ timelinePage();el('opsBody').hidden=false;
+}
+async function loadOps(){
+ if(location.hash!=='#operations')return;
+ const version=++opsVersion,selected=el('opsDate').value;
+ try{
+  const response=await api('/api/operations'+(selected?'?day='+encodeURIComponent(selected):''),{signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw Error();
+  const d=await response.json();if(version!==opsVersion)return;
+  opsReport={...d,selected};renderOps(opsReport);
+ }catch{if(version===opsVersion){el('opsBody').hidden=true;put('opsState','Reports unavailable. Refresh to retry.')}}
+}
+el('opsRefresh').onclick=loadOps;
+el('opsDate').onchange=()=>{opsPageIndex=0;el('actionFilter').value='';el('opsBody').hidden=true;loadOps()};
+el('actionFilter').onchange=()=>{opsPageIndex=0;timelinePage()};
+el('older').onclick=()=>{opsPageIndex++;timelinePage()};
+el('newer').onclick=()=>{opsPageIndex--;timelinePage()};
+el('opsDownload').onclick=()=>{
+ const {day,opening,summary,timeline}=opsReport;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({day,opening,summary,timeline},null,2)],{type:'application/json'}));
+ a.download='athena-operations-'+day+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+el('opsTab').onclick=()=>location.hash='operations';setInterval(loadOps,60000);
 function route(){
+ const ops=location.hash==='#operations';el('opsPage').hidden=!ops;if(ops)loadOps();
  const show=location.hash==='#paper',lab=location.hash==='#lab';
- if(!show&&!lab)loadDailyReport();
- el('labPage').hidden=!lab;if(lab)catalogue();el('marketPage').hidden=show||lab;el('portfolio').hidden=!show;
- for(const id of ['marketTab','paperTab','labTab']){const active=id===(lab?'labTab':show?'paperTab':'marketTab');
+ if(!show&&!lab&&!ops)loadDailyReport();
+ el('labPage').hidden=!lab;if(lab)catalogue();el('marketPage').hidden=show||lab||ops;el('portfolio').hidden=!show;
+ for(const id of ['marketTab','paperTab','labTab','opsTab']){const active=id===(ops?'opsTab':lab?'labTab':show?'paperTab':'marketTab');
  el(id).setAttribute('aria-current',active?'page':'false')}
  paper();
  if(location.hash==='#reconciliation')el('reconciliation').scrollIntoView();

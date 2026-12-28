@@ -21,11 +21,26 @@ def client(monkeypatch):
 
 def test_no_anonymous_access(client):
     assert "Operator access key" in client.get("/").text
-    for url in ("/api/session", "/api/paper", "/api/lab/sessions", "/api/reconciliation"):
+    for url in ("/api/session", "/api/paper", "/api/lab/sessions", "/api/reconciliation", "/api/operations"):
         assert client.get(url).status_code == 401
     assert client.post("/api/lab/run", headers=HEADERS, json={"dataset":"demo"}).status_code == 401
     assert client.post("/api/commands", headers=HEADERS, json={}).status_code == 401
     assert client.post("/login", headers=HEADERS, json={"password":"bad"}).status_code == 401
+
+
+def test_operations_reports(client, monkeypatch, tmp_path):
+    calendar = tmp_path/"calendar.json"
+    calendar.write_text('{"2020-01-01":["09:15","15:30"]}')
+    monkeypatch.setattr(web, "CALENDAR", calendar)
+    monkeypatch.setattr(web, "REPORTS", tmp_path)
+    client.post("/login", headers=HEADERS, json={"password":"test-only"})
+    url = "/api/operations"
+    (tmp_path/"2020-01-01.previous.json").write_text("{}")
+    assert client.get(url).json()["days"] == []
+    (tmp_path/"2020-01-01.timeline.json").write_text('{"day":"2020-01-01","rows":[]}')
+    assert client.get(url).json()["timeline"]["rows"] == []
+    assert client.get(url+"?day=2020-01-02").status_code == 404
+    assert client.get(url+"?day=../password").status_code == 422
 
 
 def test_report_publication(client, monkeypatch, tmp_path):

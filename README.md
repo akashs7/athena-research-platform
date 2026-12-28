@@ -15,7 +15,7 @@ Athena records NIFTY index prices and option order books, replays market session
 | Reconciliation | All 375 sampled NIFTY minute closes were within 5 basis points of the Yahoo Finance reference | Official NSE daily figures were unavailable at the last check |
 | Replay | Two identical runs. All 4,801 observations after the visibility update matched the worker | Confirm agreement across a full session. The earlier portion had 36 differences |
 | Private dashboard | Market depth, portfolio, controls, Research Lab and daily reports available behind Cloudflare Access | Phone acceptance and recovery drills |
-| Deployment | Current services deployed over SSH. A manual GitHub Actions workflow is included | Configure the protected environment and verify its first deployment |
+| Deployment | [GitHub Actions deployed 043799f](https://github.com/akashs7/athena-research-platform/actions/runs/52288788487) and all four application containers matched that revision | Verify the new Operations reports after rollout |
 
 The first recording began 18.543 seconds after open. All 14 missing depth rows occurred on the first read of a newly subscribed contract. Every contract had a populated book on the next poll. A separate 6.191-second gap affected the index while option sampling continued. The original rejected index input was unavailable for diagnosis.
 
@@ -46,6 +46,30 @@ flowchart LR
 - **Paper worker** — [worker](paper/worker.py), [decision logic](paper/decision.py) and [broker simulator](paper/broker.py). Even while paused, it checks index freshness, sampling cadence and paired liquidity. Passing these checks never starts trading. The worker restores persisted account state after a restart.
 - **Validator** — [validation](paper/validation.py) and [reconciliation](paper/reconciliation.py). It checks completed minutes, replays the session twice after close, compares recorded decisions and publishes a daily report. Missing reference data stays visible for review.
 - **Private monitor** — [FastAPI application](monitor/app.py) and [Research Lab](monitor/lab.py). Compare the weighted signal with an EMA baseline on synthetic or recorded sessions using isolated virtual accounts. The separate [Streamlit dashboard](dashboard/app.py) supports local ingestion diagnostics and model research.
+
+## Operations and session analytics
+
+After deploying this release, open **Operations** in the private monitor.
+The validator samples Linux CPU, memory, load, report disk space, database
+access and service heartbeats about once a minute. The page also shows the
+last release verified by the rollout script. Stale snapshots are flagged.
+No Docker socket or external notification service is required.
+
+- **Before open** refreshes during the last 15 minutes before each scheduled
+  session. The last snapshot is retained. An unverified feed requires review.
+- **After close** summarizes the forward account once the worker publishes its
+  report. The separate reconciliation page compares replay and market data.
+- **Decision timeline** combines minute checkpoints with actual broker events.
+  Filter by action, inspect signal scores and failed checks, or export the
+  selected session as JSON. OBSERVE means no corresponding ledger action.
+  Paused observations never count as rejected orders. The validator builds
+  timelines for today and the preceding scheduled session, retaining earlier
+  files. New reports never fabricate historical pre-open checks.
+- **Research Lab** compares the weighted and EMA strategies across selected
+  recordings. Active days have at least one closed trade. Daily net results
+  are added without compounding. Close drawdown uses session-end balances,
+  while worst daily drawdown uses intraday marks. Period returns are withheld
+  if either strategy has unresolved exposure or a session lacks eligible data.
 
 ## Run a local paper demo
 

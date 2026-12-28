@@ -27,6 +27,39 @@ def home():
     return FileResponse("index.html", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/operations")
+def operations(day: date | None = None):
+    """Serve only recognized reports on the read-only mount."""
+    now = datetime.now(IST)
+    try:
+        schedule = json.loads(CALENDAR.read_text())
+        if not REPORTS.is_dir():
+            raise OSError
+
+        def read(name):
+            path = REPORTS/name
+            if path.is_symlink() or not path.is_file():
+                return None
+            return json.loads(path.read_text())
+
+        dates = sorted((d for d in schedule if d <= now.date().isoformat() and
+                        any((REPORTS/f"{d}.{kind}.json").is_file()
+                            for kind in ("opening","timeline","summary"))), reverse=True)
+        selected = day.isoformat() if day else next(iter(dates), None)
+        if day and selected not in dates:
+            raise HTTPException(404, "No session report")
+        result = dict(days=dates, day=selected, live=read("operations.json"),
+                      release=read("deployment.json"), now=now.isoformat())
+        if selected:
+            for kind in ("opening","timeline","summary"):
+                doc = read(f"{selected}.{kind}.json")
+                if doc and doc["day"] == selected:
+                    result[kind] = doc
+        return result
+    except (OSError, KeyError, ValueError, TypeError):
+        raise HTTPException(503, "Operations reports unavailable") from None
+
+
 @app.get("/api/reconciliation")
 def reconciliation(day: date | None = None):
     """Publish only closed-session audits; never expose scratch or intraday files."""

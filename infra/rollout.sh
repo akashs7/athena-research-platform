@@ -93,10 +93,19 @@ docker tag "$web:$revision" "$web:latest"
 recreate
 compose recorder exec -T recorder grep -q '^Standby' /tmp/status
 compose monitor exec -T web python -B -c 'import app; assert app.ACCESS and app.REPORTS.is_dir() and app.portfolio()["worker"]["mode"]=="pause"'
-for path in / /api/paper /api/reconciliation; do
+for path in / /api/paper /api/reconciliation /api/operations; do
     code=$(curl --max-time 10 -sS -o /dev/null -w '%{http_code}' -H 'Host: athena.s7labs.dev' "http://127.0.0.1:3100$path")
     test "$code" = 401
 done
 guard "$stage/old"
+compose worker exec -T validation python -B - "$revision" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+from pathlib import Path
+target = Path("/reports/deployment.json")
+temp = target.with_suffix(".tmp")
+temp.write_text(json.dumps(dict(revision=sys.argv[1], verified_at=datetime.now(timezone.utc).isoformat())))
+temp.replace(target)
+PY
 trap - ERR HUP INT TERM
 echo "Verified release $revision. Paper worker paused."

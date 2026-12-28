@@ -11,6 +11,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
+      - ../monitor/heartbeat:/heartbeat
       - ./private:/run/secrets:ro
       - ../app.secret:/run/db-password:ro
       - ./src/config/sessions.json:/app/config/sessions.json:ro

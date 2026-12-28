@@ -5,7 +5,7 @@
 **28 December 2026** — The [first real session](STATUS.md) has been
 recorded and audited. The paper worker remained paused. Feed verification,
 full-session replay agreement, phone acceptance and recovery drills remain
-open. The manual [deployment workflow](DEPLOY.md) awaits configuration.
+open. The manual [deployment workflow](DEPLOY.md) deployed revision 043799f.
 Forward strategy evaluation has yet to begin and live execution is disabled.
 
 **Replay and validation (26 December)**
