@@ -1,5 +1,6 @@
 """Exercise the deployment package and server control flow without Docker or SSH."""
 import io
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -44,7 +45,7 @@ def test_access_diagnostics(deploy, monkeypatch, capsys, status, expected):
     client.return_value.close.assert_called_once()
 
 
-@pytest.mark.parametrize("failure", ["none", "guard", "build", "health"])
+@pytest.mark.parametrize("failure", ["none", "guard", "build", "health", "calendar_after_switch"])
 def test_rollout(tmp_path, deploy, failure):
     bash = "C:/Program Files/Git/bin/bash.exe" if sys.platform == "win32" else shutil.which("bash")
     if not bash or not Path(bash).exists():
@@ -57,10 +58,15 @@ def test_rollout(tmp_path, deploy, failure):
             (folder/"src").mkdir(parents=True)
             (folder/"compose.yaml").write_text(content)
             (folder/"src/version").write_text(content)
+            if project == "recorder":
+                (folder/"src/config").mkdir()
+                calendar = folder/"src/config/sessions.json"
+                expired = failure == "guard" and base == stage
+                calendar.write_text('{"2000-01-01":[]}' if expired else '{"2099-01-01":["09:15","15:30"]}')
     script = (deploy.ROOT/"infra/rollout.sh").read_text()
     # Shell functions stand in for remote programs. No daemon or credentials involved.
     fake = """
-python3() { cat >/dev/null; [[ $failure != guard ]]; }
+python3() { "$TEST_PYTHON" "$@"; }
 docker() {
     echo "$*" >> calls
     if [[ $1 == build && $failure == build ]]; then return 1; fi
@@ -71,16 +77,24 @@ docker() {
     fi
     return 0
 }
-curl() { echo 401; }
+curl() {
+    if [[ $failure == calendar_after_switch ]]; then
+        echo '{}' > recorder/src/config/sessions.json
+    fi
+    echo 401
+}
 """
     result = subprocess.run([bash, "-c", "failure="+failure+"\n"+fake+script, "bash", "release", "abc"],
-                            cwd=tmp_path, capture_output=True, text=True)
+                            cwd=tmp_path, capture_output=True, text=True,
+                            env=dict(os.environ, TEST_PYTHON=Path(sys.executable).as_posix()))
     assert (result.returncode == 0) == (failure == "none"), result.stderr
     for name in ("recorder", "worker", "monitor"):
         expected = "new" if failure == "none" else "old"
         assert (tmp_path/name/"src/version").read_text() == expected
         assert (tmp_path/name/"compose.yaml").read_text() == expected
-    if failure == "health":
+    if failure in ("guard", "calendar_after_switch"):
+        assert "Expired trading calendar" in result.stderr
+    if failure in ("health", "calendar_after_switch"):
         assert "Restoring previous" in result.stdout
     if failure == "none":
         assert (tmp_path/"calls").read_text().count("--force-recreate") == 3

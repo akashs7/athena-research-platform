@@ -12,7 +12,8 @@ compose() {
 }
 
 guard() {
-    python3 - "$stage/recorder/src/config/sessions.json" <<'PY'
+    # The live tree and its counterpart swap locations during installation.
+    python3 - "$1/recorder/src/config/sessions.json" <<'PY'
 import json, sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -39,7 +40,7 @@ with database("athena_paper").connect() as c:
 PY
 }
 
-guard
+guard "$stage"
 mkdir "$stage/old"
 for p in "${projects[@]}"; do
     test -d "$p/src" && test -f "$p/compose.yaml" || exit 1
@@ -56,7 +57,7 @@ docker build --label "org.opencontainers.image.revision=$revision" -t "$rec:$rev
 docker build --label "org.opencontainers.image.revision=$revision" -t "$web:$revision" "$stage/monitor/src"
 docker run --rm --network none --entrypoint python "$rec:$revision" -B -c 'import scripts.nifty_session, paper.worker, paper.validation'
 docker run --rm --network none "$web:$revision" python -B -c 'import lab'
-guard
+guard "$stage"
 
 recreate() {
     for p in "${projects[@]}"; do
@@ -96,6 +97,6 @@ for path in / /api/paper /api/reconciliation; do
     code=$(curl --max-time 10 -sS -o /dev/null -w '%{http_code}' -H 'Host: athena.s7labs.dev' "http://127.0.0.1:3100$path")
     test "$code" = 401
 done
-guard
+guard "$stage/old"
 trap - ERR HUP INT TERM
 echo "Verified release $revision. Paper worker paused."
