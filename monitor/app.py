@@ -1,7 +1,7 @@
 """Read-only recorder telemetry, scoped to an approved IST session."""
 import json
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -18,11 +18,54 @@ from fastapi.responses import FileResponse
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(lab_router)
 IST = ZoneInfo("Asia/Kolkata")
+REPORTS = Path("/reports")
+CALENDAR = Path("/sessions.json")
 
 
 @app.get("/")
 def home():
     return FileResponse("index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/reconciliation")
+def reconciliation(day: date | None = None):
+    """Publish only closed-session audits; never expose scratch or intraday files."""
+    now = datetime.now(IST)
+    try:
+        calendar = json.loads(CALENDAR.read_text())
+        closes = {d: datetime.fromisoformat(d+"T"+hours[1]).replace(tzinfo=IST)
+                  for d, hours in calendar.items() if str(date.fromisoformat(d)) == d}
+        closed = sorted((d for d, close in closes.items() if close <= now), reverse=True)
+        if not REPORTS.is_dir():
+            raise OSError("Report mount unavailable")
+        paths = {p.stem: p for p in REPORTS.glob("*.json")
+                 if p.stem in closes and not p.is_symlink() and p.is_file()}
+        days = [d for d in closed if d in paths]
+        latest = closed[0] if closed else None
+        selected = str(day) if day else latest
+        if day and selected not in closed:
+            raise HTTPException(404, "Not a completed exchange session")
+        upcoming = min((v for v in closes.values() if v > now), default=None)
+        info = dict(days=days, latest=latest, day=selected, report=None,
+                    next_run=upcoming+timedelta(minutes=2) if upcoming else None)
+        if not selected:
+            return dict(info, state="waiting")
+        due = closes[selected]+timedelta(minutes=2)
+        info["scheduled"] = due
+        data = json.loads(paths[selected].read_text()) if selected in paths else {}
+        if not data.get("reconciliation"):
+            return dict(info, state="delayed" if now > due+timedelta(minutes=10) else "pending")
+        summary = data["reconciliation"]
+        if (data["day"] != selected or summary["day"] != selected or data.get("phase") == "intraday"
+                or summary["through_exclusive_ist"] != calendar[selected][1]
+                or datetime.fromisoformat(summary["generated_at"]) < closes[selected]
+                or not isinstance(data["deterministic"], bool)
+                or not all(isinstance(summary[k], dict) for k in ("local","minute_reference","daily_reference"))):
+            raise ValueError("Invalid close report")
+        info.update(state="published", report=data)
+        return info
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError):
+        raise HTTPException(503, "Daily report unavailable") from None
 
 
 @app.get("/api/session")

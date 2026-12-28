@@ -47,6 +47,15 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 @media(max-width:1040px){nav{flex-wrap:wrap;gap:0;padding-top:12px}.tabs{order:3;width:100%;height:53px}.analysis{grid-template-columns:1.5fr 1fr}article .icon{width:26px;height:26px;padding:4px;right:10px;top:12px}article{padding:15px}}
 @media(max-width:780px){.grid,#experiment{grid-template-columns:1fr 1fr}.analysis,.pair{grid-template-columns:1fr}.analysis{gap:0}.grid,.pair{gap:10px}section{padding:16px}.title{margin:23px 0 17px}.tabs{justify-content:space-between;gap:0}.tabs button{font-size:13px}.strategy svg{width:43px}.strategy{padding:13px}.tools{gap:5px}.tools button{padding:7px}#compare{width:100%}article b{font-size:21px}article small{font-size:12px}#sourceNote{margin-top:15px}}
 @media(max-width:520px){.tabs .icon,article .icon{display:none}.tabs button{font-size:12px;padding:0 2px}.brand{font-size:16px;gap:4px}.owl{width:38px;height:38px}.tools .tag{padding:4px 6px;font-size:10px}#logout{font-size:12px}#theme{padding:6px;min-height:34px}#day,#refresh{font-size:13px;padding:9px}.title label{display:none}#experiment{gap:12px}.title .tag{font-size:12px}article{padding:13px}article>small:first-child{font-size:12px}}
+#reconciliation{scroll-margin-top:16px}
+#reconciliation .grid{margin:16px 0;gap:10px}
+#reconciliation article{padding:14px;background:var(--field);border-radius:9px}
+#reconciliation b{font-size:21px;margin:3px 0;overflow-wrap:anywhere}
+#reconciliation summary{cursor:pointer;color:var(--blue);font-weight:600}
+#reportFlags{color:var(--amber)}#reportDate{max-width:100%}
+#reportBody small{display:block}#reportBody details{margin:14px 0}
+#reportJump{color:var(--blue);text-decoration:none;font-size:14px}
+#reportJump:hover{text-decoration:underline}
 </style>
 <header><nav><div class="brand"><svg class="owl" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" aria-hidden="true">
   <defs>
@@ -127,6 +136,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <section><h2>Decision log</h2><div class="scroll"><table><tbody id="decisions"></tbody></table></div></section>
 <footer id="asof"></footer></div>
 <div id="marketPage"><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><select id="day"><option>Today</option></select> <button id="refresh">Refresh</button></div></div>
+<div class="row"><a href="#reconciliation" id="reportJump">Daily reconciliation ↓</a><small id="reportHint"></small></div>
 <p id="error" role="alert"></p>
 <div class="grid">
 <article><small>Recorder</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><b id="worker">—</b><small id="pulse">Checking heartbeat</small></article>
@@ -142,6 +152,27 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <section><div class="row"><h2>Option depth</h2><select id="filter" aria-label="Contract type"><option value="">Calls &amp; puts</option><option>CE</option><option>PE</option></select></div>
 <div class="scroll"><table><thead><tr><th>Contract</th><th>Bid ₹</th><th>Ask ₹</th><th>Bid size</th><th>Ask size</th><th>Observed IST</th><th>Quality</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="none" class="empty">No depth samples for this session.</div></section>
+<section id="reconciliation">
+<div class="row"><h2>Daily reconciliation</h2><div class="row">
+<select id="reportDate" aria-label="Daily report session"><option value="">Latest close</option></select>
+<button id="saveReport" hidden>Download JSON</button></div></div>
+<p id="reportState" role="status">Checking for completed sessions…</p>
+<div id="reportBody" hidden>
+<div class="grid">
+<article><small>Index minutes matched</small><b id="matchedMinutes"></b><small id="matchRate"></small></article>
+<article><small>Max price deviation</small><b id="maxDeviation"></b><small id="outlierCount"></small></article>
+<article><small>Liquid CE / PE batches</small><b id="pairRate"></b><small id="pairCount"></small></article>
+<article><small>Two replay runs</small><b id="replayResult"></b><small id="forwardDiff"></small></article>
+</div>
+<p id="reportFlags"></p>
+<div class="scroll"><table><thead><tr><th>NIFTY 50</th><th>Sampled</th><th>NSE official</th><th>Difference · pts</th></tr></thead><tbody id="reportPrices"></tbody></table></div>
+<p id="officialNote"></p>
+<details><summary>Feed quality and replay details</summary>
+<p id="reportGaps"></p><p id="reportLatency"></p><p id="reportDepth"></p><p id="reportReplay"></p>
+<div class="scroll" id="deviationTable"><table><thead><tr><th>Time · IST</th><th>Sampled</th><th>Yahoo Finance</th><th>Difference · bp</th></tr></thead><tbody id="deviationRows"></tbody></table></div>
+</details>
+<small id="reportCaveat"></small>
+</div></section>
 <footer class="row"><span id="updated">Connecting…</span><span>Groww · Real observations only · Refreshes every 15s</span></footer></div></main>
 <script>
 const el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
@@ -212,6 +243,75 @@ const local=t=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
 function addRow(id,cells){
  const tr=el(id).insertRow();for(const value of cells) tr.insertCell().textContent=value;
 }
+let reportVersion=0, dailyReport=null;
+const reportReasons={
+ feed_quality:'Feed gaps or invalid observations',missing_index_or_paired_depth:'Missing index or paired options',
+ minute_deviations:'Minute prices outside tolerance',daily_deviations:'Daily prices outside tolerance',
+ insufficient_minute_reference:'Insufficient Yahoo Finance coverage',daily_reference_unavailable:'NSE daily figures unavailable',
+ replay_review:'Replay or worker checks need review'
+};
+function showDailyReport(data){
+ const r=data.reconciliation,q=r.local,m=r.minute_reference,n=r.daily_reference;
+ const pct=(a,b)=>b?(100*a/b).toFixed(2)+'%':'—';
+ const status=r.status==='INDEX_MATCH'?'Index matched':'Review required';
+ put('reportState',data.day+' · '+status+' · Updated '+local(r.generated_at)+' IST');
+ put('reportHint',data.day+' · '+status);
+ put('matchedMinutes',m.matched+' / '+q.expected_minutes);
+ put('matchRate',pct(m.matched,q.expected_minutes)+' · Yahoo Finance');
+ put('maxDeviation',m.absolute_bps?fmt(m.absolute_bps.maximum)+' bp':'No comparison');
+ put('outlierCount',m.matched?m.outside_tolerance+' outside '+m.tolerance_bps+' bp':'No matched minutes');
+ put('pairRate',pct(q.paired_batches,q.depth_batches));
+ put('pairCount',fmt(q.paired_batches)+' of '+fmt(q.depth_batches)+' batches');
+ put('replayResult',data.deterministic?'Identical':'Different');
+ put('forwardDiff',data.differences==null?'No worker comparison':fmt(data.differences)+' worker mismatches');
+ put('reportFlags',r.flags.map(k=>reportReasons[k]||k).join(' · '));
+ el('reportPrices').replaceChildren();
+ for(const [k,label] of Object.entries({open:'Open',high:'High',low:'Low',closing:'Close'}))
+  addRow('reportPrices',[label,fmt(q.sampled_ohlc[k]),fmt(n.ohlc[k]),fmt(n.sampled_minus_official_points[k])]);
+ put('officialNote',n.error?'NSE daily values unavailable. Any later revision will appear here automatically.':'Sampled ticks can miss intraday extremes. The final tick is not the official close.');
+ const gaps=list=>list.length?list.slice(0,8).join(', ')+(list.length>8?' …':''):'none';
+ put('reportGaps','Missing index minutes (IST): '+gaps(q.missing_index_ist)+' · Missing depth: '+gaps(q.missing_depth_ist)+' · No liquid pair: '+gaps(q.no_liquid_pair_ist));
+ const lag=x=>x?fmt(x.p95)+' s':'—';
+ put('reportLatency','95th percentile lag — index: '+lag(q.index_lag_seconds)+' · Depth: '+lag(q.depth_lag_seconds)+' · Longest index gap: '+fmt(q.max_index_gap_seconds)+' s');
+ put('reportDepth','Depth records: '+fmt(q.depth_samples)+' · Feed issues: '+(Object.entries(q.issues).map(([k,v])=>k.replaceAll('_',' ')+': '+fmt(v)).join(', ')||'none'));
+ if ('opening_delay_seconds' in q) {
+  const seconds=v=>v==null?'unavailable':fmt(v)+' s';
+  el('reportLatency').textContent+=' | First index after open '+seconds(q.opening_delay_seconds)+' | Longest gap after first tick '+seconds(q.max_runtime_gap_seconds);
+  el('reportDepth').textContent+=' | Missing before first quote '+fmt(q.depth_startup_missing)+' | Missing after first quote '+fmt(q.depth_runtime_missing)+' | Still awaiting first quote '+fmt(q.depth_pending_contracts);
+ }
+ put('reportReplay','Eligible minutes: '+data.eligible_minutes+' · Worker coverage '+(data.coverage_matches?'matched':'not confirmed')+' · Mismatches with recorded cutoffs: '+fmt(data.visibility_differences)+' · Before cutoffs: '+fmt(data.legacy_differences)+' · Longest worker gap: '+fmt(data.longest_worker_gap_seconds)+' s');
+ el('deviationRows').replaceChildren();el('deviationTable').hidden=!m.outliers.length;
+ for(const x of m.outliers)addRow('deviationRows',[x.ist,fmt(x.sampled),fmt(x.reference),fmt(x.bps)]);
+ put('reportCaveat','Index checks do not independently verify option premiums. This report never enables trading.');
+}
+async function loadDailyReport(){
+ const id=++reportVersion,selected=el('reportDate').value;
+ try{
+  const res=await api('/api/reconciliation'+(selected?'?day='+encodeURIComponent(selected):''),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(!res.ok)throw Error();
+  const d=await res.json();if(id!==reportVersion)return;
+  const dates=[...new Set([d.latest,...d.days,selected].filter(Boolean))];
+  el('reportDate').replaceChildren(new Option('Latest close',''),...dates.map(v=>new Option(v,v,false,v===selected)));
+  if(d.state==='published')showDailyReport(d.report);
+  else {
+   const message=d.state==='waiting'?(d.next_run?'First closing audit scheduled for '+local(d.next_run)+' IST.':'No completed sessions yet.'):
+    d.day+(d.state==='delayed'?' · Report delayed. Checking again automatically.':' · Closing audit scheduled for '+clock(d.scheduled)+' IST. The report will appear here when ready.');
+   put('reportState',message);put('reportHint',d.state==='waiting'?'Awaiting first close':d.day+' · '+(d.state==='delayed'?'Delayed':'Pending'));
+  }
+  dailyReport=d.report;
+ }catch{
+  if(id!==reportVersion)return;
+  dailyReport=null;put('reportState','Report unavailable. Retrying automatically.');put('reportHint','Report unavailable');
+ }
+ el('reportBody').hidden=el('saveReport').hidden=!dailyReport;
+}
+el('reportDate').onchange=()=>{el('reportBody').hidden=el('saveReport').hidden=true;loadDailyReport()};
+el('saveReport').onclick=()=>{
+ if(!dailyReport)return;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(dailyReport,null,2)],{type:'application/json'}));
+ a.download='athena-reconciliation-'+dailyReport.day+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+setInterval(()=>{if(!el('marketPage').hidden)loadDailyReport()},60000);
 function intelligence(w,r){
  const f=w.feed,c=w.coverage,s=w.signal;
  const online=w.age>=0&&w.age<30, active=online&&w.phase==='session open';
@@ -348,10 +448,12 @@ el('theme').onclick=()=>{
 };
 function route(){
  const show=location.hash==='#paper',lab=location.hash==='#lab';
+ if(!show&&!lab)loadDailyReport();
  el('labPage').hidden=!lab;if(lab)catalogue();el('marketPage').hidden=show||lab;el('portfolio').hidden=!show;
  for(const id of ['marketTab','paperTab','labTab']){const active=id===(lab?'labTab':show?'paperTab':'marketTab');
  el(id).setAttribute('aria-current',active?'page':'false')}
  paper();
+ if(location.hash==='#reconciliation')el('reconciliation').scrollIntoView();
 }
 el('labTab').onclick=()=>location.hash='lab';el('marketTab').onclick=()=>location.hash='market';el('paperTab').onclick=()=>location.hash='paper';
 window.addEventListener('hashchange',route);route();setInterval(paper,15000);

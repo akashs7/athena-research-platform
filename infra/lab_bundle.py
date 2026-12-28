@@ -7,7 +7,7 @@ def add_lab(archive, folder):
     archive.add(root/"monitor/lab.py", folder+"/lab.py")
     for pattern in ("config/settings.py", "data_platform/storage/models.py",
                     "data_platform/features/technical.py", "data_platform/features/pipeline.py",
-                    "research/indicators.py", "research/signal_model.py", "research/replay.py",
+                    "research/indicators.py", "research/signal_model.py", "research/replay.py", "research/quotes.py",
                     "paper/broker.py", "paper/fees.py", "paper/decision.py",
                     "paper/readiness.py", "paper/replay.py"):
         archive.add(root/pattern, folder+"/runtime/"+pattern)

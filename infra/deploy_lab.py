@@ -9,6 +9,7 @@ root = Path(__file__).resolve().parents[1]
 payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
     add_lab(archive, "src")
+    archive.add(root/"monitor"/"compose.yaml", "compose.yaml")
     for name in ("app.py", "analytics.py", "index.html", "login.html", "Dockerfile"):
         archive.add(root/"monitor"/name, "src/"+name)
 
@@ -19,7 +20,8 @@ cd "$HOME/athena-postgres/monitor"
 stage=$(mktemp -d ./lab.XXXXXXXX)
 tar -xzf - -C "$stage"
 echo "[1/4] Saving current dashboard in $stage"
-tar -czf "$stage/previous.tgz" src
+test -d ../worker/reports
+tar -czf "$stage/previous.tgz" src compose.yaml
 image=$(docker compose images -q web | head -1)
 test -n "$image"
 oldtag=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q web)")
@@ -38,6 +40,8 @@ rollback() {
 trap rollback ERR
 echo '[2/4] Building dashboard with isolated research runtime'
 cp -R "$stage"/src/. src/
+cp "$stage/compose.yaml" compose.yaml
+docker compose config -q
 docker compose --progress plain build web
 if [ "$grant" = f ]; then
     docker exec athena-pg-db-1 psql -X -U postgres -d athena_market -v ON_ERROR_STOP=1 -c 'GRANT SELECT ON model_weight_snapshots TO athena_monitor'
@@ -49,6 +53,11 @@ from sqlalchemy.orm import Session
 from research.signal_model import SignalModel
 from datetime import datetime,timezone
 assert app.ACCESS and app.keys.get_signing_keys()
+assert app.REPORTS.is_dir() and list(app.REPORTS.glob("pulse"))
+assert any(line.split()[4]=="/reports" and "ro" in line.split()[5].split(",")
+           for line in open("/proc/self/mountinfo"))
+print("Report mount is read-only")
+print("Daily reports:",app.reconciliation()["state"])
 print("Completed recordings:",len(lab.available()))
 with Session(lab.market()) as session:
     SignalModel.load(session,"NIFTY",as_of=datetime.now(timezone.utc))
@@ -58,14 +67,15 @@ print("Synthetic comparison and model read passed")
 PY
 docker compose up -d --no-build --wait --wait-timeout 100 web
 echo '[4/4] Checking access protection and paper status'
-for path in / /api/lab/sessions /api/lab/run /api/paper; do
+for path in / /api/lab/sessions /api/lab/run /api/paper /api/reconciliation; do
     code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: athena.s7labs.dev' "http://127.0.0.1:3100$path")
     echo "$path unsigned: $code"
     test "$code" = 401
 done
 docker compose exec -T web python -B -c 'import app; assert app.ACCESS and "Research Lab" in open("index.html").read(); w=app.portfolio()["worker"]; print("Worker:",w["mode"],"heartbeat age:",w["age"]); assert w["mode"]=="pause" and w["age"]<30'
 docker compose exec -T web python -B -c 'from pathlib import Path; assert all("id=\"engraving\"" in Path(f).read_text() for f in ("index.html","login.html")); assert "athena-theme" in Path("index.html").read_text(); print("Athena shield and theme switch verified")'
-echo 'Research Lab deployment verified'
+docker compose exec -T web python -B -c 'import app; assert "Daily reconciliation" in open("index.html").read(); print("Published sessions:",app.reconciliation()["days"])'
+echo 'Dashboard and daily reports verified'
 """
 print("Connecting to home-server. Complete Cloudflare sign-in if prompted.", flush=True)
 raise SystemExit(subprocess.run(["ssh", "-T", "-o", "ConnectionAttempts=1", "-o",

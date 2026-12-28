@@ -26,7 +26,7 @@ def run():
     configure()
     from sqlalchemy import text
     from data_platform.storage.db import engine
-    from data_platform.groww_client import GrowwClient, IST
+    from data_platform.groww_client import GrowwClient, IST, WARMUP
     from research.replay import session_bounds
     from scripts.nifty_session import main
 
@@ -54,8 +54,8 @@ def run():
         today = now.astimezone(IST).date().isoformat()
         if today in calendar:
             start, end = session_bounds(today, calendar)
-            if start <= now < end:
-                print("Recording", today)
+            if start - WARMUP <= now < end:
+                print("Preparing recorder", today, now.isoformat())
                 sys.argv = ["nifty_session", "record", today]
                 main()
                 return

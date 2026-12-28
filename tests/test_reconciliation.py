@@ -1,0 +1,153 @@
+import json
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from data_platform.storage.models import Base
+from paper import reconciliation as rc, validation as validator
+from research.replay import session_bounds, store, store_index
+
+DAY = "2026-12-28"
+CAL = {DAY: ["09:15", "09:17"]}
+START, END = session_bounds(DAY, CAL)
+REPLAY = dict(deterministic=True, coverage_matches=True, differences=0,
+              unresolved=False, longest_worker_gap_seconds=3)
+
+
+@pytest.fixture
+def engine(monkeypatch):
+    db = create_engine("sqlite://")
+    Base.metadata.create_all(db)
+    with Session(db) as s:
+        for sec in range(0, 120, 3):
+            t = START + timedelta(seconds=sec)
+            ts = t.timestamp()*1000
+            store_index(s, "groww", t, dict(value=25000, tsInMillis=ts), simulated=False)
+            store_index(s, "groww", t, dict(value=1, tsInMillis=ts), simulated=True)
+            for side in ("CE", "PE"):
+                terms = dict(symbol="NIFTY"+side, token=side, source="groww", side=side,
+                             expiry=DAY, strike=25000, lot=65, tick=.05)
+                store(s, terms, t, dict(tsInMillis=ts-500, buyBook={"1":dict(price=99, qty=65)},
+                      sellBook={"1":dict(price=100, qty=65)}), simulated=False)
+        s.commit()
+    monkeypatch.setattr(rc, "yahoo", lambda start,end: {START:25000, START+rc.MINUTE:25000})
+    monkeypatch.setattr(rc, "nse", lambda day: dict(open=25000,high=25000,low=25000,closing=25000))
+    return db
+
+
+def test_completed_minutes_and_healthy_session(engine):
+    r = rc.reconcile(engine, DAY, CAL, START+timedelta(seconds=95))
+    assert r["local"]["expected_minutes"] == 1 and r["local"]["index_samples"] == 20
+    assert r["minute_reference"]["matched"] == 1 and r["daily_reference"]["error"] == "not_due"
+    final = rc.reconcile(engine, DAY, CAL, END, REPLAY)
+    assert final["status"] == "INDEX_MATCH" and final["review_required"]
+    assert final["local"]["paired_batches"] == 40
+    assert final["local"]["depth_lag_seconds"]["p95"] == .5
+    assert not final["option_prices_independently_verified"]
+
+
+def test_missing_data_and_mismatch(engine, monkeypatch):
+    monkeypatch.setattr(rc, "yahoo", lambda *args: {START:25100})
+    monkeypatch.setattr(rc, "nse", lambda day: (_ for _ in ()).throw(TimeoutError()))
+    with engine.begin() as conn:
+        conn.execute(rc.IndexSample.__table__.delete().where(rc.IndexSample.observed_at >= START+rc.MINUTE))
+        conn.execute(rc.QuoteSample.__table__.update().values(ask=98))
+    r = rc.reconcile(engine, DAY, CAL, END, dict(REPLAY, differences=1))
+    assert r["status"] == "REVIEW"
+    assert r["local"]["missing_index_ist"] == ["09:16"]
+    assert r["local"]["issues"]["crossed"] == 80
+    assert r["minute_reference"]["outliers"][0]["points"] == -100
+    assert {"minute_deviations","insufficient_minute_reference","daily_reference_unavailable",
+            "replay_review","missing_index_or_paired_depth"} <= set(r["flags"])
+
+
+def test_provider_validation(monkeypatch):
+    archive = "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value\n"
+    monkeypatch.setattr(rc, "fetch", lambda url: archive+"NIFTY 50,28-12-2026,100,120,90,115")
+    assert rc.nse(DAY)["closing"] == 115
+    assert rc.reference(rc.nse, "2026-12-29")[0] == {}
+    data = dict(meta=dict(symbol="^NSEI", dataGranularity="1m"),
+                timestamp=[START.timestamp(), END.timestamp()], indicators=dict(quote=[dict(close=[100,99])]))
+    monkeypatch.setattr(rc, "fetch", lambda url: json.dumps(dict(chart=dict(result=[data]))))
+    assert rc.yahoo(START, END) == {START:100}
+    data["meta"]["symbol"] = "OTHER"
+    assert rc.reference(rc.yahoo, START, END)[0] == {}
+
+
+def test_delayed_daily_report_retries_without_rerunning_audit(engine, monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(validator, "audit", lambda *args: calls.append(True) or REPLAY.copy())
+    daily = rc.nse
+    monkeypatch.setattr(rc, "nse", lambda day: {})
+    def update(t):
+        validator.update_report(engine, None, DAY, CAL, t, tmp_path)
+    update(START+rc.MINUTE)
+    assert (tmp_path/(DAY+".intraday.json")).exists()
+    update(END+2*rc.MINUTE)
+    path = tmp_path/(DAY+".json")
+    assert json.loads(path.read_text())["reconciliation"]["status"] == "REVIEW"
+    monkeypatch.setattr(rc, "nse", daily)
+    update(END+3*rc.MINUTE)
+    assert json.loads(path.read_text())["reconciliation"]["status"] == "REVIEW"
+    update(END+32*rc.MINUTE)
+    assert json.loads(path.read_text())["reconciliation"]["status"] == "INDEX_MATCH"
+    assert calls == [True]
+
+
+def test_startup_and_runtime_issues_remain_visible(engine):
+    with engine.begin() as c:
+        t = rc.IndexSample.observed_at
+        c.execute(rc.IndexSample.__table__.delete().where(
+            (t < START+timedelta(seconds=9)) |
+            (t.between(START+timedelta(seconds=30), START+timedelta(seconds=33)))))
+        c.execute(rc.QuoteSample.__table__.update().where(rc.QuoteSample.observed_at.in_(
+            [START, START+timedelta(seconds=3), START+timedelta(seconds=30)])).values(event_at=None))
+    r = rc.reconcile(engine, DAY, CAL, END, REPLAY)
+    q = r["local"]
+    assert q["opening_delay_seconds"] == 9
+    assert q["runtime_gaps_over_6s"] == 1 and q["gaps_over_6s"] == 2
+    assert q["depth_startup_missing"] == 4 and q["depth_runtime_missing"] == 2
+    assert q["depth_pending_contracts"] == 0 and q["first_depth_wait_seconds"]["maximum"] == 6
+    assert q["issues"]["missing"] == 6 and "feed_quality" in r["flags"]
+
+
+def test_december_28_gap_pattern():
+    """Reproduce the recorded boundaries with synthetic intervening ticks and books."""
+    db = create_engine("sqlite://")
+    Base.metadata.create_all(db)
+    start, end = session_bounds(DAY, {DAY:["09:15","15:30"]})
+
+    def at(clock):
+        return rc.datetime.fromisoformat(DAY+"T"+clock+"+05:30").astimezone(rc.UTC)
+
+    before, after = at("15:20:36.267470"), at("15:20:42.458481")
+    ticks = []
+    for t, stop in [(at("09:15:18.542578"), before), (after, end)]:
+        while t < stop:
+            ticks.append(dict(source="groww", simulated=False, observed_at=t, event_at=t, price=25300))
+            t += timedelta(seconds=3)
+    ticks.append(dict(source="groww", simulated=False, observed_at=before, event_at=before, price=25300))
+    with Session(db) as s:
+        s.execute(rc.IndexSample.__table__.insert(), ticks)
+        for first, second, strikes in [
+            ("09:15:18.542578","09:15:21.795661",[25250,25300,25350]),
+            ("09:15:24.877066","09:15:27.947589",[25200]),
+            ("09:15:55.456477","09:15:58.504433",[25150]),
+            ("09:31:09.280079","09:31:12.410103",[25100]),
+            ("10:38:46.589391","10:38:49.693138",[25400]),
+        ]:
+            for k in strikes:
+                for side in ("CE","PE"):
+                    terms = dict(symbol=f"NIFTY{k}{side}", token=f"{k}{side}", source="groww",
+                                 side=side, expiry="2026-12-29", strike=k, lot=65, tick=.05)
+                    store(s, terms, at(first), None, simulated=False)
+                    store(s, terms, at(second), dict(tsInMillis=at(second).timestamp()*1000,
+                          buyBook={"1":dict(price=99, qty=65)}, sellBook={"1":dict(price=100, qty=65)}),
+                          simulated=False)
+        q, _ = rc.scan(s, start, end)
+    assert q["opening_delay_seconds"] == 18.543
+    assert q["max_runtime_gap_seconds"] == 6.191 and q["runtime_gaps_over_6s"] == 1
+    assert q["depth_startup_missing"] == 14 and q["depth_runtime_missing"] == 0
+    assert q["depth_pending_contracts"] == 0

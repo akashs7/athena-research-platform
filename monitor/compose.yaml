@@ -19,6 +19,7 @@ services:
       - ./password:/password:ro
       - ./heartbeat:/heartbeat:ro
       - ../recorder/src/config/sessions.json:/sessions.json:ro
+      - ../worker/reports:/reports:ro
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:3100/health',timeout=10)"]
       interval: 30s

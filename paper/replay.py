@@ -17,7 +17,7 @@ def nominal_clock(start, end):
         at += timedelta(seconds=3)
 
 
-def frames(session, day, calendar, source, simulated, spread, clock=None):
+def frames(session, day, calendar, source, simulated, spread, clock=None, *, visibility=None):
     start, end = session_bounds(day, calendar)
     ticks = iter(session.scalars(select(IndexSample).where(
         IndexSample.source == source, IndexSample.simulated == simulated,
@@ -46,20 +46,26 @@ def frames(session, day, calendar, source, simulated, spread, clock=None):
             row = next(quotes, None)
         while depth and utc(depth[0][0].observed_at) < cutoff:
             depth.popleft()
-        spot, score, books = inputs(session, now, decide, history if decide else recent,
-                                    depth, simulated)
+        # Keep delayed batches buffered for later cycles. Freshness, completed
+        # bars and order latency still use the real decision time, not a delay.
+        indices, quotes_at = history if decide else recent, depth
+        limits = visibility.get(now) if visibility is not None else None
+        if limits is not None:
+            indices = (t for t in indices if t.id <= limits["index"])
+            quotes_at = (pair for pair in depth if pair[0].id <= limits["depth"])
+        spot, score, books = inputs(session, now, decide, indices, quotes_at, simulated)
         check = assess(now, spot, books, session.info["ticks"], spread)
         yield now, decide, spot, score, books, check
 
 
 def run_session(session, broker, day, calendar, source, *, fixture_score=None,
-                clock=None, observe=None):
+                clock=None, observe=None, visibility=None):
     simulated = broker.config["simulated"]
     if fixture_score is not None and not simulated:
         raise ValueError("Scripted signals require synthetic inputs")
     start, end = session_bounds(day, calendar)
     for now, decide, spot, score, books, check in frames(
-            session, day, calendar, source, simulated, broker.r.spread, clock):
+            session, day, calendar, source, simulated, broker.r.spread, clock, visibility=visibility):
         if observe:
             observe(now, decide, spot, score, books, check)
         if fixture_score is not None and score is not None:

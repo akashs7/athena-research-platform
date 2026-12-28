@@ -72,3 +72,48 @@ def test_empty_session_is_not_a_match():
     report = audit(market_data(), ledger, DAY, {DAY:["09:15","09:16"]})
     assert report["differences"] is None and not report["coverage_matches"]
     assert report["review_required"] and report["clock"] == "nominal 3s"
+
+
+def test_late_commit_replayed_only_after_worker_saw_it():
+    market, ledger = create_engine("sqlite://"), create_engine("sqlite://")
+    Base.metadata.create_all(market)
+    worker.initialize(ledger)
+    broker = Broker(ledger, worker.ACCOUNT, Rules(), simulated=False)
+
+    def record(second, price):
+        at = START + timedelta(seconds=second)
+        ts = at.timestamp()*1000
+        with Session(market) as session:
+            store_index(session, "groww", at, dict(tsInMillis=ts, value=price), simulated=False)
+            for side in ("CE", "PE"):
+                terms = dict(symbol="NIFTY"+side, token=side, source="groww", side=side,
+                             expiry=DAY, strike=25000, lot=65, tick=.05)
+                store(session, terms, at, dict(tsInMillis=ts,
+                      buyBook={"1":dict(price=99.5, qty=65)},
+                      sellBook={"1":dict(price=100, qty=65)}), simulated=False)
+            session.commit()
+
+    with ledger.begin() as conn:
+        conn.execute(events.insert().values(account=worker.ACCOUNT, at="2026-12-26",
+                     action="OPEN", reason="test", details={}, state=broker.state))
+        worker.cycle(conn, market, START+timedelta(seconds=57.02), CAL)
+        record(57, 25000)
+        worker.cycle(conn, market, START+timedelta(seconds=60.04), CAL)
+        record(60, 25003)  # observed before the decision, committed after it
+        worker.cycle(conn, market, START+timedelta(seconds=63), CAL)
+        worker.cycle(conn, market, END, CAL)
+        rows = list(conn.execute(select(worker.observations).order_by(worker.observations.c.at)))
+        assert rows[0].sample["visible"] == {"index":0, "depth":0}
+        assert [row.sample["spot"] for row in rows] == [None, 25000, 25003]
+    report = audit(market, ledger, DAY, CAL)
+    assert report["deterministic"] and report["coverage_matches"]
+    assert report["visibility_samples"] == 3 and report["differences"] == 0
+    # Historical records without cutoffs must still expose real discrepancies.
+    with ledger.begin() as conn:
+        legacy = dict(rows[1].sample)
+        del legacy["visible"]
+        conn.execute(worker.observations.update().where(worker.observations.c.at == rows[1].at)
+                     .values(sample=legacy))
+    mixed = audit(market, ledger, DAY, CAL)
+    assert mixed["legacy_samples"] == mixed["legacy_differences"] == mixed["differences"] == 1
+    assert mixed["visibility_differences"] == 0

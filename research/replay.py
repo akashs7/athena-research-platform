@@ -8,6 +8,7 @@ from sqlalchemy import select
 import pandas as pd
 from data_platform.features.pipeline import technical_vector
 from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
+from research.quotes import parse_index
 from research.signal_model import SignalModel
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -30,7 +31,7 @@ def session_bounds(day, calendar):
     return start, end
 
 
-def store(session, terms, observed, book, *, simulated):
+def store(session, terms, observed, book, *, simulated, start=None):
     if observed.tzinfo is None:
         raise ValueError("observed time requires timezone")
     observed = utc(observed)
@@ -43,6 +44,7 @@ def store(session, terms, observed, book, *, simulated):
     if session.query(QuoteSample).filter_by(**key).first():
         return
     values = {}
+    reason = "absent" if book is None else "malformed"
     try:
         def best(name, choose):
             levels = book[name].values()
@@ -50,12 +52,16 @@ def store(session, terms, observed, book, *, simulated):
         bid, bs = best("buyBook", max)
         ask, size = best("sellBook", min)
         event = datetime.fromtimestamp(int(book["tsInMillis"]) / 1000, UTC)
-        if isfinite(bid) and isfinite(ask):
+        if start is not None and event < start:
+            reason = "before_open"
+        elif isfinite(bid) and isfinite(ask):
+            reason = None
             values = dict(event_at=event, bid=bid, ask=ask, bid_size=bs, ask_size=size)
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError, OSError):
         pass  # Retain an explicit unusable observation instead of carrying forward.
     session.add(QuoteSample(**key, **values))
     session.flush()
+    return reason
 
 
 def quality(q, at, max_age=10):
@@ -70,15 +76,15 @@ def quality(q, at, max_age=10):
     return "crossed" if q.bid > q.ask else "ok"
 
 
-def store_index(session, source, observed, spot, *, simulated):
+def store_index(session, source, observed, spot, *, simulated, start=None, diagnostic=None):
     if observed.tzinfo is None:
         raise ValueError("observed time requires timezone")
-    try:
-        event = datetime.fromtimestamp(int(spot["tsInMillis"]) / 1000, UTC)
-        price = float(spot["value"])
-    except (KeyError, ValueError, TypeError, OverflowError, OSError):
-        return
-    if not isfinite(price) or price <= 0 or not 0 <= (observed-event).total_seconds() <= 10:
+    event, price, reason = parse_index(spot, observed, start)
+    if reason:
+        if diagnostic:
+            diagnostic("index_rejected", reason=reason, observed_at=observed.isoformat(),
+                       event_at=event.isoformat() if event else None,
+                       age_seconds=(observed-event).total_seconds() if event else None)
         return
     key = dict(source=source, simulated=simulated, observed_at=utc(observed))
     if not session.query(IndexSample).filter_by(**key).first():

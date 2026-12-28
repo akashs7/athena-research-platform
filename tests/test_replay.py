@@ -118,3 +118,56 @@ def test_live_path_rejects_gap_and_future_change(db):
     assert before[50]["eligible"] and not before[51]["eligible"]
     sample(db, 51, simulated=False)
     assert before[:52] == list(replay(db, DAY, CAL, "fixture"))[:52]
+
+
+@pytest.mark.parametrize("offset,value,reason", [
+    (-11, 1, "stale"), (1, 1, "future"), (0, 0, "nonpositive"),
+    (0, "NaN", "nonfinite"), (0, "bad", "invalid_price"),
+    (-13, 1, "before_open"),
+])
+def test_index_rejection(db, offset, value, reason):
+    from unittest.mock import Mock
+    from data_platform.storage.models import IndexSample
+    now = START + timedelta(seconds=12)
+    event = now + timedelta(seconds=offset)
+    log = Mock()
+    store_index(db, "groww", now, dict(tsInMillis=event.timestamp()*1000, value=value),
+                start=START, simulated=False, diagnostic=log)
+    log.assert_called_once_with("index_rejected", reason=reason, observed_at=now.isoformat(),
+                                event_at=event.isoformat(), age_seconds=-offset)
+    assert db.query(IndexSample).count() == 0
+
+
+def test_warmup_waits_and_rejects_cached_ticks(monkeypatch):
+    from unittest.mock import Mock
+    import pandas as pd
+    from data_platform import groww_client as broker
+
+    clock = Mock()
+    now = START - broker.WARMUP
+    clock.now.side_effect = lambda tz: now
+
+    def advance(seconds):
+        nonlocal now
+        now += timedelta(seconds=seconds)
+
+    monkeypatch.setattr(broker, "datetime", clock)
+    monkeypatch.setattr(broker.time, "sleep", advance)
+    client = Mock(mock_mode=False)
+    client._api.get_all_instruments.return_value = pd.DataFrame([
+        dict(underlying_symbol="NIFTY", exchange="NSE", instrument_type="CE",
+             trading_symbol="NIFTYCE", expiry_date=DAY, exchange_token=1,
+             strike_price=25000, lot_size=65, tick_size=.05)])
+    feed = client._ensure_feed.return_value
+    feed.get_index_value.side_effect = [
+        {"NSE":{"CASH":{"NIFTY":dict(value=25000,tsInMillis=ts)}}}
+        for ts in (START.timestamp()*1000-1, "bad", START.timestamp()*1000+6000)]
+    feed.get_market_depth.return_value = None
+    stages = []
+    stream = broker.nifty_depth_stream(client, START, START+timedelta(seconds=9),
+        diagnostic=lambda kind, **info: stages.append((info["stage"], now)))
+    samples = list(stream)
+    assert stages[-2:] == [("index_subscribed", START-broker.WARMUP), ("sampling", START)]
+    assert samples[0][0] == START and [len(s[2]) for s in samples] == [0, 0, 1]
+    feed.subscribe_market_depth.assert_called_once()
+    feed.unsubscribe_index_value.assert_called_once()

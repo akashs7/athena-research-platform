@@ -73,6 +73,10 @@ def control(conn, mode, exposed):
 
 
 def snapshot(session, start, now, decide):
+    # The recorder appends one batch per transaction. Both reads must see
+    # the same commit boundary even if a batch commits between statements.
+    if session.get_bind().dialect.name == "postgresql":
+        session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     ticks = session.scalars(select(IndexSample).where(
         IndexSample.source == "groww", IndexSample.simulated.is_(False),
         IndexSample.observed_at.between(start if decide else max(start, now-timedelta(seconds=10)), now)
@@ -81,6 +85,11 @@ def snapshot(session, start, now, decide):
         InstrumentVersion.source == "groww", QuoteSample.simulated.is_(False),
         QuoteSample.observed_at.between(max(start, now-timedelta(seconds=10)), now)
     ).order_by(QuoteSample.observed_at, QuoteSample.id))
+    # Capture IDs from the actual result sets, never from a later MAX query.
+    # Zero explicitly means the worker saw no rows for that stream.
+    ticks, rows = list(ticks), list(rows)
+    session.info["visible"] = dict(index=max((t.id for t in ticks), default=0),
+                                   depth=max((q.id for q, _ in rows), default=0))
     return inputs(session, now, decide, ticks, rows, False)
 
 
@@ -135,6 +144,7 @@ def cycle(conn, market, now, calendar):
             decide = info.get("minute") != minute or (mode == "run" and info["mode"] != "run")
             with Session(market) as session:
                 spot, score, books = snapshot(session, start, now, decide)
+                visible = session.info.get("visible")
                 check = assess(now, spot, books, session.info.get("ticks", []), broker.r.spread)
                 record_check(info, day, check)
                 if not check["ok"]:
@@ -145,7 +155,7 @@ def cycle(conn, market, now, calendar):
             if decide:
                 info["minute"] = minute
             conn.execute(observations.insert().values(day=day, at=now.isoformat(timespec="microseconds"),
-                sample=dict(mode=mode, **observation(decide, spot, score, books, check))))
+                sample=dict(mode=mode, visible=visible, **observation(decide, spot, score, books, check))))
             if not spot or not books:
                 alert = "Missing fresh market inputs"
             advance(broker, now, start, end, books, spot, score, check, decide, mode, info.get("signal"))

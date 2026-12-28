@@ -21,11 +21,45 @@ def client(monkeypatch):
 
 def test_no_anonymous_access(client):
     assert "Operator access key" in client.get("/").text
-    for url in ("/api/session", "/api/paper", "/api/lab/sessions"):
+    for url in ("/api/session", "/api/paper", "/api/lab/sessions", "/api/reconciliation"):
         assert client.get(url).status_code == 401
     assert client.post("/api/lab/run", headers=HEADERS, json={"dataset":"demo"}).status_code == 401
     assert client.post("/api/commands", headers=HEADERS, json={}).status_code == 401
     assert client.post("/login", headers=HEADERS, json={"password":"bad"}).status_code == 401
+
+
+def test_report_publication(client, monkeypatch, tmp_path):
+    import json
+    calendar = tmp_path/"calendar.json"
+    calendar.write_text(json.dumps({d:["09:15","15:30"] for d in
+                                    ["2020-01-02","2020-01-03","2099-01-01"]}))
+    monkeypatch.setattr(web, "CALENDAR", calendar)
+    monkeypatch.setattr(web, "REPORTS", tmp_path)
+    client.post("/login", headers=HEADERS, json={"password":"test-only"})
+    url = "/api/reconciliation"
+    for suffix in ("intraday.json", "previous.json", "tmp"):
+        (tmp_path/("2020-01-03."+suffix)).write_text("{}")
+    (tmp_path/"2099-01-01.json").write_text("{}")
+    assert client.get(url).json()["days"] == []
+    assert client.get(url+"?day=2099-01-01").status_code == 404
+    assert client.get(url+"?day=../password").status_code == 422
+    for day in ("2020-01-02", "2020-01-03"):
+        path = tmp_path/(day+".json")
+        report = dict(day=day, deterministic=True)
+        path.write_text(json.dumps(report))
+        assert client.get(url+"?day="+day).json()["report"] is None
+        report["reconciliation"] = dict(day=day, through_exclusive_ist="15:30", local={},
+            generated_at=day+"T10:03:00+00:00", minute_reference={}, daily_reference={})
+        path.write_text(json.dumps(report))
+    assert client.get(url).json()["days"] == ["2020-01-03","2020-01-02"]
+    assert client.get(url).json()["report"] == report
+    assert client.get(url+"?day=2020-01-02").json()["report"]["day"] == "2020-01-02"
+    report["reconciliation"]["daily_reference"] = {"closing":25000}
+    path.write_text(json.dumps(report))
+    assert client.get(url).json()["report"] == report
+    report["reconciliation"]["through_exclusive_ist"] = "11:35"
+    path.write_text(json.dumps(report))
+    assert client.get(url).status_code == 503
 
 
 def test_controls_expiry_and_origin(client):

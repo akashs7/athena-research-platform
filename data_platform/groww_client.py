@@ -317,11 +317,25 @@ class GrowwClient:
         self._mock_prev_oi[symbol] = total_oi
         return {"underlying_ltp": underlying_ltp, "strikes": strikes}
 
-def nifty_depth_stream(client, start, end, retained=()):
-    """Read-only GrowwFeed sampler. Keep prior strikes subscribed across ATM moves."""
+WARMUP = timedelta(minutes=2)
+
+
+def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None):
+    """Prepare the index early, then select strikes only from in-session ticks."""
+    from research.quotes import parse_index
+
+    began = time.monotonic()
+
+    def stage(name):
+        if diagnostic:
+            diagnostic("startup", stage=name, elapsed_seconds=round(time.monotonic()-began, 3),
+                       at=datetime.now(timezone.utc).isoformat())
+
     if client.mock_mode:
         raise RuntimeError("Live recording requires Groww credentials")
+    stage("starting")
     client._ensure_session()
+    stage("authenticated")
     frame = client._api.get_all_instruments()
     day = start.astimezone(IST).date().isoformat()
     contracts = {}
@@ -338,26 +352,39 @@ def nifty_depth_stream(client, start, end, retained=()):
     expiry = min(c["expiry"] for c in contracts.values())
     front = [c for c in contracts.values() if c["expiry"] == expiry]
     strikes = sorted({c["strike"] for c in front})
+    stage("instruments_ready")
     feed = client._ensure_feed()
+    stage("feed_ready")
     index = [dict(exchange="NSE", segment="CASH", exchange_token="NIFTY")]
     active = {}
     feed.subscribe_index_value(index)
     try:
+        stage("index_subscribed")
+        while (remaining := (start - datetime.now(timezone.utc)).total_seconds()) > 0:
+            time.sleep(min(remaining, 5))
+        stage("sampling")
         while start <= datetime.now(timezone.utc) < end:
-            spot = feed.get_index_value().get("NSE", {}).get("CASH", {}).get("NIFTY") or {}
+            spot = feed.get_index_value()
+            for key in ("NSE", "CASH", "NIFTY"):
+                spot = spot.get(key) if isinstance(spot, dict) else None
             wanted = set(retained)
             now = datetime.now(timezone.utc)
-            if spot.get("value") and 0 <= now.timestamp() - int(spot.get("tsInMillis", 0))/1000 <= 10:
-                near = sorted(strikes, key=lambda k: abs(k - float(spot["value"])))[:3]
+            _, price, reason = parse_index(spot, now, start)
+            if not reason:
+                near = sorted(strikes, key=lambda k: abs(k - price))[:3]
                 wanted.update(c["symbol"] for c in front if c["strike"] in near)
             new = {s: dict(exchange="NSE", segment="FNO", exchange_token=contracts[s]["token"])
                    for s in sorted(wanted - active.keys())}
             if new:
                 feed.subscribe_market_depth(list(new.values()))
                 active.update(new)
-            depth = feed.get_market_depth().get("NSE", {}).get("FNO", {}) if active else {}
+            depth = feed.get_market_depth() if active else {}
+            for key in ("NSE", "FNO"):
+                depth = depth.get(key) if isinstance(depth, dict) else None
+            if not isinstance(depth, dict):
+                depth = {}
             seen = datetime.now(timezone.utc)
-            if seen < end:
+            if start <= seen < end:
                 yield seen, spot, [(contracts[s], depth.get(i["exchange_token"])) for s, i in active.items()]
             time.sleep(3)
     finally:

@@ -4,9 +4,13 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from data_platform.groww_client import GrowwClient, nifty_depth_stream
+from data_platform.groww_client import GrowwClient, WARMUP, nifty_depth_stream
 from data_platform.storage.db import init_db, get_session
 from research.replay import UTC, replay, session_bounds, store, store_index
+
+
+def diagnostic(kind, **fields):
+    print(json.dumps(dict(kind=kind, **fields)), flush=True)
 
 
 def main():
@@ -21,18 +25,30 @@ def main():
         parser.error("No approved trading session for this date")
     start, end = session_bounds(args.day, calendar)
     if args.action == "record":
-        if not start <= datetime.now(UTC) < end:
+        if not start - WARMUP <= datetime.now(UTC) < end:
             parser.error("Outside approved session")
         init_db()
-        for observed, spot, books in nifty_depth_stream(GrowwClient(), start, end, args.retain):
+        pending, received = {}, set()
+        for observed, spot, books in nifty_depth_stream(
+                GrowwClient(), start, end, args.retain, diagnostic=diagnostic):
             if Path("/heartbeat").is_dir():
                 Path("/heartbeat/pulse").touch()
-            if not books:
-                print("Waiting for fresh NIFTY index", flush=True)
             with get_session() as session:
-                store_index(session, "groww", observed, spot, simulated=False)
+                store_index(session, "groww", observed, spot, simulated=False,
+                            start=start, diagnostic=diagnostic)
                 for terms, book in books:
-                    store(session, terms, observed, book, simulated=False)
+                    symbol = terms["symbol"]
+                    reason = store(session, terms, observed, book, simulated=False, start=start)
+                    if reason:
+                        if symbol not in received:
+                            pending.setdefault(symbol, observed)
+                        diagnostic("depth_missing", symbol=symbol, observed_at=observed.isoformat(),
+                                   reason=reason, awaiting_first=symbol in pending)
+                    elif symbol not in received:
+                        received.add(symbol)
+                        first = pending.pop(symbol, observed)
+                        diagnostic("depth_received", symbol=symbol, observed_at=observed.isoformat(),
+                                   wait_seconds=(observed-first).total_seconds())
     else:
         init_db()
         with get_session() as session:

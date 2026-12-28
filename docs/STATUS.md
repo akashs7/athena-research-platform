@@ -1,20 +1,96 @@
 # Project Status
 
-**26 December 2026 | Deployed, paper worker paused.** The recorder is in
-standby for 28 December at 09:15 IST. The dashboard and worker passed
-health checks. No closed forward trades or validated returns yet.
+**28 December 2026, 15:59 IST | Closed, paper worker paused, REVIEW.**
+First [closing report](https://athena.s7labs.dev/#reconciliation) published.
+NSE daily figures and independent option price/size verification remain open.
 
 | Workstream | Verified | Still open |
 |---|---|---|
-| A: readiness | 251 regular 2027 sessions, automated checks while paused, scheduled backups and three restore tests | Live quote units, timestamps, liquidity, coverage and real-session replay |
-| B: intelligence | Signal explanations, trade analytics, dashboard alerts and post-close summaries deployed | Observe first real report; external notifications not configured |
-| C: research | Research Lab, two strategies, isolated experiments and JSON export | First real recording and replay reconciliation |
+| A: readiness | All 375 minutes sampled, 7,330/7,339 worker checks passed, gaps reviewed below | NSE daily figures, independent option verification and next-session startup checks |
+| B: intelligence | First real close report published and reconciled with the paused ledger | External notifications not configured |
+| C: research | Two identical real-session replays; all 4,801 post-fix observations matched | Confirm full-session parity without a mid-session rollout |
 | D: operations | Cloudflare Access sign-in confirmed | Phone acceptance, recovery drills and resource checks; CI/CD deferred |
 
-**Next market session:** keep entries paused. Verify the index and one
-near-ATM call/put pair against the broker, then replay the recorded session
-twice and reconcile it with the report. Passing feed checks does not start
+**Before enabling entries:** check the NSE retry and compare a time-matched
+near-ATM call/put pair with broker depth. Passing feed checks does not start
 the worker. See the [task checklist](DELIVERY_PLAN.md).
+
+## Recorder, validator and dashboard deployed ? 28 December 2026
+
+98 local tests passed. The recorder passed database, Groww login and NIFTY
+contract discovery checks and entered standby for 29 December. Validator and
+dashboard health checks passed. All five tested unsigned routes returned 401.
+The paper worker remained paused without a restart.
+
+A read-only rescan of 7,284 index and 98,090 depth observations confirmed
+18.543 s to first index, one runtime gap over six seconds (6.191 s), 14
+missing first reads, zero later missing books and zero pending contracts.
+The mean first-book wait was 3.159 s. The original published report was
+left intact.
+
+The recorder prepares authentication, contract metadata and the index
+subscription starting two minutes before each approved open. Sampling waits
+for the open. Strike selection requires a fresh in-session index event.
+Recorder JSON logs include startup milestones, index rejection reasons and
+event age, missing depth reasons and time to first populated book. No raw
+feed payloads are logged.
+
+Reconciliation keeps all original totals and flags. Opening delay runs from
+the scheduled open to the first accepted index tick. Runtime gaps include the
+interval from the last tick to the reporting cutoff. For each contract,
+missing rows before its first populated book count as startup, including
+contracts added later in the day. This classification describes timing only.
+First-book waits are measured from the first observation, with pending
+contracts counted separately. Historical reports remain readable.
+
+Compare the next uninterrupted session with 28 December.
+Confirm pre-open subscription timing, first accepted tick, first usable pair,
+pending contracts and any rejection logs against the closing report. Keep
+the six-second cadence limit and independent verification requirements.
+
+## Recorder gap investigation — 28 December 2026
+
+Evidence from recorder container logs, deployed source and read-only market
+database queries. Times are IST. Keep the original readiness failures.
+
+- **Opening.** The five-second standby loop entered recording at 09:15:03.635.
+  Initialization (including login, instrument discovery and feed setup) and
+  the first poll took another 11.901 s. At 09:15:15.536 the recorder was
+  still waiting for a fresh index. The next poll at 09:15:18.543 stored an
+  event stamped 09:15:18.423. Individual setup steps were not timed.
+  Prepare the session before open, gate writes and event timestamps at the
+  session boundary, and measure each startup stage.
+- **Depth.** All 14 null event timestamps in 98,090 rows occurred on the
+  first observation of each of 14 contracts. Both sides at strikes 25250,
+  25300 and 25350 first appeared at 09:15:18, then 25200 at 09:15:24,
+  25150 at 09:15:55, 25100 at 09:31:09 and 25400 at 10:38:46. All had
+  timestamps on the next poll (3.05–3.25 s later, rounded). The sampler
+  reads depth immediately after subscribing. This strongly suggests startup
+  latency per subscription. Distinguish absent from malformed books in logs
+  and keep unavailable books ineligible. Never backfill from the next poll.
+- **Afternoon.** Of 7,285 depth batches, only 15:20:39.367673 lacked a
+  matching index row. All 14 books had event times from 15:20:38.186 to
+  15:20:39.222. Index observations at 15:20:36.267470 and 15:20:42.458481
+  were 6.191011 s apart, exceeding the six-second limit for two rolling
+  checks. The recorder kept sampling. The deployed store_index silently
+  skips missing, malformed, nonpositive, nonfinite, future or stale inputs.
+  No raw rejected sample or reason was retained. Add rejection codes and
+  event age before attributing this to a provider or changing thresholds.
+
+## First closing audit — 28 December 2026
+
+The web app returned the 15:32 report. All 375 Yahoo Finance minute
+comparisons were within 5 bp (maximum 3.092 bp). NSE daily CSV still
+returned 404 at 15:59 IST. 7,284 index and 98,090 depth observations;
+7,283/7,285 batches had a liquid pair. Fourteen missing depth rows across
+five batches, last at 10:38:46. Seven failed checks during the 18.543 s
+opening delay and two cadence failures after a 6.191 s gap at 15:20:36.
+The separate 14.055 s worker gap at 11:24 coincided with the rollout.
+
+Both replay digests matched. The 36 differences were all before visibility
+tracking. Replay had 325 eligible minutes, 364 waits and 11 blocks, no
+entries. Forward ledger paused throughout, no fills, positions, pending
+commands or unresolved exposure. Feed verification unset. No performance claim.
 
 Living tracker for what's done, what's next, what's blocked, and the
 alternatives under consideration. Update this file whenever a task
@@ -22,6 +98,78 @@ completes, a blocker appears/resolves, or priorities shift — treat it as
 the source of truth for "where are we" rather than re-deriving it from chat
 history. See [README.md](../README.md) for setup/usage and
 [ARCHITECTURE.md](./ARCHITECTURE.md) for design rationale.
+
+## Daily report publication — 28 December 2026
+
+[Market monitor → Daily reconciliation](https://athena.s7labs.dev/#reconciliation)
+reads the validator's reports through a read-only mount. The authenticated
+endpoint serves only scheduled, closed sessions with a full reconciliation
+section. Intraday, temporary and previous-retry files are not published.
+The latest close is selected automatically; choose a date to inspect an
+older session or download its JSON. The monitor checks every minute for
+publication and revised reference values, independently of live quote refresh.
+
+The first run is due two minutes after the scheduled close (15:32 IST for
+regular sessions). Publication follows the two replays and reference checks;
+the monitor marks missing reports delayed ten minutes after the scheduled run.
+89 local tests passed; first real end-of-day publication still pending.
+
+## Market reconciliation — 28 December 2026
+
+Validator-only rollout; worker and recorder start times unchanged. 88 tests
+passed. The first automatic report covered 09:15–11:34 IST. All 140 sampled
+NIFTY closes matched Yahoo Finance ^NSEI minutes within 5 basis points
+(maximum 3.092 bp). 2,718 of 2,719 batches had a liquid pair. REVIEW:
+18.543 seconds to first index observation and 14 missing option records.
+The previous trading day's NSE archive parsed successfully. Today's official
+daily report is not yet due.
+
+The validator writes an atomic `YYYY-MM-DD.intraday.json` snapshot every
+15 minutes under `~/athena-postgres/worker/reports/`, excluding the unfinished
+minute. At close + 2 minutes the existing `YYYY-MM-DD.json` replay audit
+gets a reconciliation section, including NSE daily OHLC. Missing daily data
+or less than 95% minute comparison coverage retries every 30 minutes for up
+to 24 hours without rerunning the audit. A provider outage is not a match.
+See [reconciliation.py](../paper/reconciliation.py) for diagnostic thresholds.
+
+Minute comparisons use the last valid sampled tick by exchange event time;
+deviations are sampled minus reference. Three-second observations may miss
+extremes and the last tick is not an official closing calculation. INDEX_MATCH
+is not approval of the option feed: depth, tick, lot and spread tests check
+internal consistency only. No report changes worker mode or verification flags.
+
+## Recorder commit timing fix — 28 December 2026
+
+From 11:24:37 IST the worker uses a single PostgreSQL repeatable-read
+snapshot per cycle and records the highest visible index and quote IDs.
+This relies on the single append-only recorder. Replay applies those limits
+at the original decision time. Earlier observations remain timestamp-only;
+the audit retains total differences and separates legacy_differences from
+visibility_differences. The rollout interrupted worker sampling briefly,
+not the recorder. No earlier records were rewritten.
+
+84 tests passed. The first 11 new cycles matched twice (one decision).
+At 11:25:48 a controlled read-only snapshot held across a recorder commit
+reproduced spot, readiness and depth drift with timestamp-only replay;
+applying the recorded limits matched all fields. Review the full audit
+after close before accepting the session.
+
+## First intraday check — 28 December 2026
+
+- 2,474 of 2,481 checks passed through 11:21:29 IST. All seven failures
+  occurred at startup through 09:15:18. First index record 09:15:18.543;
+  maximum subsequent interval 3.346 seconds (rounded up).
+- 30,526 depth rows through the follow-up query, 14 missing, none crossed,
+  stale at observation, future-dated or off-lot. Expiry 29 Dec, lot 65,
+  tick ₹0.05. At 11:20:05 IST NIFTY 25,358.15; 25,350 CE bid/ask
+  ₹104.90/105.10 and PE ₹58.75/58.85. Not independently broker-verified.
+- Two input replays through 11:20:55 matched each other (76 eligible
+  minutes), not the worker: 33 depth and 31 spot differences, no score
+  or readiness differences. Through 11:21:29 all 33 affected cycles
+  (two decision cycles) matched the preceding batch. Newest samples were
+  only 4–94 ms old, consistent with uncommitted recorder writes. Capture
+  the last visible batch per worker read and replay that cutoff. Review
+  the full post-close audit separately. No trading controls changed.
 
 ## Research Lab — 26 December 2026
 
