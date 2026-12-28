@@ -9,7 +9,7 @@ NSE daily figures and independent option price/size verification remain open.
 | A: readiness | All 375 minutes sampled, 7,330/7,339 worker checks passed, gaps reviewed below | NSE daily figures, independent option verification and next-session startup checks |
 | B: intelligence | First real close report published and reconciled with the paused ledger | External notifications not configured |
 | C: research | Two identical real-session replays; all 4,801 post-fix observations matched | Confirm full-session parity without a mid-session rollout |
-| D: operations | Cloudflare Access sign-in confirmed | Phone acceptance, recovery drills and resource checks; CI/CD deferred |
+| D: operations | Cloudflare Access sign-in confirmed | Phone acceptance, recovery drills, resource checks and [manual deployment workflow setup](DEPLOY.md) |
 
 **Before enabling entries:** check the NSE retry and compare a time-matched
 near-ATM call/put pair with broker depth. Passing feed checks does not start
@@ -278,7 +278,7 @@ container-side reads and removed their temporary databases.
 52 tests passed locally. A synthetic 375-minute session replayed identically;
 the injected missing put blocked eligibility. The CLI rejected Christmas
 and reported zero paired minutes on an empty database. See the
-[recorder instructions](../README.md#m2-record-and-replay-nifty-depth).
+[recorder instructions](OPERATIONS.md#record-and-replay-nifty-depth).
 Home-server recorder deployed in standby. Verified PostgreSQL reads, Groww
 login and NIFTY CE/PE discovery with mock mode disabled. First allowed
 session: Dec 28, 09:15 IST. M2.2 remains open for actual quote capture,

@@ -183,7 +183,7 @@ Migrate incrementally: GCS raw archiving first (cheap insurance for
 reprocessing if feature logic changes), then BigQuery once ablation
 queries get slow on Postgres, then Cloud Run Jobs once the ingestor
 needs to leave a personal machine/VM permanently. Full service-by-service
-rationale lives in [README.md](../README.md#deploying-to-gcp).
+rationale lives in the [research notes](RESEARCH.md#deploying-to-gcp).
 
 ## 8. Roadmap / phase status
 

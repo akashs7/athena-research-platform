@@ -2,11 +2,11 @@
 
 **First release:** run a NIFTY intraday long-option paper bot on the home server with ₹1,00,000 virtual cash. From a phone or laptop, see why it traded or waited, inspect net results, and stop it safely. Closing the browser must not stop the worker. The paper deployment must have no broker order path.
 
-**Status as of 26 December 2026:** [Phase A and B updates](STATUS.md)
-are deployed. Checkboxes record implementation, not live-market acceptance.
-M1/M2 await a real session. M3/M4 passed fixture tests; M5 requires phone
-acceptance. M6 backup and restore checks passed; recovery drills and the
-unattended session remain open. M7 has not begun and M8 is disabled.
+**28 December 2026** — The [first real session](STATUS.md) has been
+recorded and audited. The paper worker remained paused. Feed verification,
+full-session replay agreement, phone acceptance and recovery drills remain
+open. The manual [deployment workflow](DEPLOY.md) awaits configuration.
+Forward strategy evaluation has yet to begin and live execution is disabled.
 
 **Replay and validation (26 December)**
 
