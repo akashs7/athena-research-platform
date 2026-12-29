@@ -2,13 +2,13 @@
 import json
 import math
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import URL, create_engine, insert, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -17,8 +17,10 @@ from sqlalchemy.pool import NullPool
 from data_platform.storage.models import Base, IndexSample, InstrumentVersion, QuoteSample
 from paper.broker import Broker, Rules, events
 from paper.decision import advance
+from paper.readiness import paired_books
 from paper.replay import frames
 from research.explorer import Explorer
+from research.indicators import indicators
 from research.replay import UTC, session_bounds
 
 router = APIRouter(prefix="/api/lab")
@@ -27,13 +29,64 @@ DEMO = "2026-12-28"
 STRATEGIES = ("Weighted v1", "EMA 20/50 v1")
 
 
-class Experiment(BaseModel):
+class Parameters(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    dataset: str = Field(pattern=r"^(demo|[0-9]{4}-[0-9]{2}-[0-9]{2})$")
     threshold: float = Field(default=.60, gt=0, le=1)
     hold: int = Field(default=90, ge=1, le=240, strict=True)
-    spread: int = Field(default=100, ge=5, le=500, strict=True)
     stop: int = Field(default=250, ge=10, le=500, strict=True)
+
+
+class Variant(Parameters):
+    name: str = Field(min_length=1, max_length=40)
+    factors: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("factors")
+    @classmethod
+    def validate_factors(cls, factors):
+        if factors.keys() - {i.name for i in indicators()} or any(not -5 <= v <= 5 for v in factors.values()):
+            raise ValueError("Expected registered indicators and multipliers from -5 to 5")
+        return factors
+
+
+class Experiment(Parameters):
+    dataset: str = Field(pattern=r"^(demo|[0-9]{4}-[0-9]{2}-[0-9]{2})$")
+    spread: int = Field(default=100, ge=5, le=500, strict=True)
+    variants: list[Variant] = Field(default_factory=list, max_length=6)
+
+    @field_validator("variants")
+    @classmethod
+    def unique_names(cls, variants):
+        names = [v.name.strip().casefold() for v in variants]+[s.casefold() for s in STRATEGIES]
+        if "" in names or len(set(names)) != len(names):
+            raise ValueError("Choose distinct strategy names")
+        return variants
+
+
+def rescore(signal, bias, factors):
+    total = bias
+    for key, contribution in signal["contributions"].items():
+        total += contribution*factors.get(key, 1)
+    return math.tanh(total)
+
+
+def regime(signal, inputs):
+    if not inputs.get("close") or inputs.get("atr") is None or signal.get("adx") is None:
+        return "Unavailable"
+    if inputs["atr"]/inputs["close"] >= .0015:
+        return "Volatile"
+    return "Trending" if signal["adx"] >= 25 else "Sideways"
+
+
+def minute_view(session, now, spot, books, check, signal, spread):
+    inputs = session.info.get("lab_inputs", {}) if signal else {}
+    pairs = paired_books(now, spot, books, spread)
+    nearest = {}
+    for b in sorted(pairs, key=lambda b: (b.expiry, abs(b.strike-spot), b.strike, b.symbol)):
+        nearest.setdefault(b.side, dict(symbol=b.symbol, spread=b.ask-b.bid, bid_size=b.bid_size,
+                                        ask_size=b.ask_size, age=(now-b.event).total_seconds()))
+    return dict(at=now.isoformat(), spot=spot, bars=session.info.get("bars", 0),
+                failed=[k for k,v in check["checks"].items() if not v], books=nearest,
+                regime=regime(signal, inputs), signal=signal, inputs=inputs)
 
 
 def market():
@@ -85,9 +138,13 @@ def demo_market(start, end):
 
 def metrics(conn, broker):
     fills, curve, reasons = [], [], Counter()
+    decisions = []
     peak = drawdown = 0
     for row in conn.execute(select(events).where(events.c.account == broker.account).order_by(events.c.at)):
         s, d = row.state, row.details
+        if row.at[17:19] == "00" and row.action != "UNRESOLVED":
+            decisions.append(dict(at=row.at, action=row.action, reason=row.reason, score=d.get("score"),
+                                  symbol=d.get("symbol") or (s["position"] or s["pending"] or {}).get("symbol")))
         if s["unrealised"] is not None:
             value = s["realised"] + s["unrealised"]
             peak = max(peak, value)
@@ -102,7 +159,7 @@ def metrics(conn, broker):
         if row.action in ("BLOCK", "CANCEL", "WAIT", "UNRESOLVED"):
             reasons[row.reason] += 1
     closed = [f["pnl"] for f in fills if f["action"] == "SELL"]
-    return dict(strategy=broker.account, trades=len(closed), wins=sum(x > 0 for x in closed),
+    return dict(strategy=broker.account, decisions=decisions, trades=len(closed), wins=sum(x > 0 for x in closed),
                 net=sum(closed) if closed else None, fees=sum(f["fee"] for f in fills),
                 drawdown=drawdown, fills=fills, curve=curve, reasons=dict(reasons),
                 unresolved=bool(broker.state["position"] or broker.state["unresolved"]))
@@ -114,8 +171,12 @@ def compare(session, request, day, schedule):
     rules = Rules(threshold=request.threshold, hold_minutes=request.hold,
                   spread=request.spread, stop=request.stop*100)
     ledger = create_engine("sqlite://")
+    timeline = []
+    session.info["lab_detail"] = True
     try:
         brokers = [Broker(ledger, name, rules, simulated=demo) for name in STRATEGIES]
+        variants = [Broker(ledger, v.name, replace(rules, threshold=v.threshold, stop=v.stop*100,
+                           hold_minutes=v.hold), simulated=demo) for v in request.variants]
         explorer = None if demo else Explorer(brokers[0], end)
         counts = Counter()
         models = set()
@@ -128,6 +189,7 @@ def compare(session, request, day, schedule):
                 trend = float(int(fast > slow)-int(fast < slow))
                 models.add(str(signal["model"] or "default"))
             if decide:
+                timeline.append(minute_view(session, now, spot, books, check, signal, rules.spread))
                 counts["minutes"] += 1
                 counts["index"] += int(spot is not None)
                 counts["ready"] += int(check["ok"])
@@ -137,13 +199,17 @@ def compare(session, request, day, schedule):
             value = score if trend is not None else None
             action = advance(weighted, now, start, end, books, spot, value, check, decide, "run", signal)
             advance(baseline, now, start, end, books, spot, trend, check, decide, "run", signal)
+            for variant, config in zip(variants, request.variants):
+                adjusted = rescore(signal, timeline[-1]["inputs"].get("bias", 0), config.factors) if value is not None else None
+                advance(variant, now, start, end, books, spot, adjusted, check, decide, "run", None)
             if explorer:
                 explorer.observe(now, decide, spot, value, books, check, signal, action, flat)
-        for broker in brokers:
+        for broker in brokers+variants:
             if broker.state["position"] or broker.state["pending"]:
                 broker.step(end, start, end, [], control="pause")
         with ledger.connect() as conn:
             results = [metrics(conn, b) for b in brokers]
+            comparisons = [dict(metrics(conn, b), parameters=v.model_dump()) for b,v in zip(variants, request.variants)]
             research = None
             if explorer:
                 reasons = conn.execute(select(events.c.at, events.c.reason).where(
@@ -151,8 +217,10 @@ def compare(session, request, day, schedule):
                 research = explorer.finish(dict(reasons.all()))
         return dict(day=day, demo=demo, research=research, source="Synthetic fixture" if demo else "Groww recorder",
                     start=start, end=end, clock_seconds=3, rules=asdict(rules), models=sorted(models),
-                    coverage=dict(counts), results=results)
+                    coverage=dict(counts), results=results, timeline=timeline, variants=comparisons)
     finally:
+        session.info.pop("lab_detail", None)
+        session.info.pop("lab_inputs", None)
         ledger.dispose()
 
 

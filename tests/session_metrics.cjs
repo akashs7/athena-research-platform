@@ -32,4 +32,18 @@ assert.equal(aggregate(runs)[1].series[1].net, null);
 runs[1].results[1].unresolved = false;
 runs[0].coverage.eligible = 0;
 assert.equal(aggregate(runs)[1].series[2].cumulative, null);
+const studio = fs.readFileSync('monitor/studio.js','utf8');
+const summaries = vm.runInNewContext(studio+'\nsummaryRows',{fmt:String});
+const study = [session(500,'one'),session(-100,'two')];
+for(const d of study){
+    d.rules = {threshold:.6,hold_minutes:90,stop:25000};
+    d.variants = [{...d.results[0],strategy:'alternative',parameters:{threshold:.25,hold:15,stop:50},
+        decisions:[{score:-.25},{score:null},{score:.2}],drawdown:100}];
+}
+assert.equal(summaries(study)[2].triggers,2);
+assert.equal(summaries(study)[2].net,400);
+assert.equal(summaries(study)[2].win,'50%');
+study[1].variants[0].unresolved=true;
+assert.equal(summaries(study)[2].net,null);
+assert.equal(summaries(study)[0].net,400);
 console.log('Multi-session metrics passed');

@@ -21,6 +21,7 @@ def deploy(monkeypatch):
 def test_package(deploy):
     with tarfile.open(fileobj=io.BytesIO(deploy.bundle())) as tar:
         names = set(tar.getnames())
+        assert {"monitor/src/studio.js", "monitor/src/favicon.svg"} <= names
         assert {"worker/src/paper/validation.py", "worker/src/paper/operations.py", "worker/src/research/quotes.py",
                 "monitor/src/runtime/research/explorer.py", "monitor/src/runtime/research/quotes.py", "recorder/src/config/sessions.json",
                 "recorder/src/scripts/recorder_service.py", "rollout.sh"} <= names
