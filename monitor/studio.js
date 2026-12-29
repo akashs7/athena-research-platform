@@ -9,10 +9,11 @@ const signalGuide = {
  oi_change:['Open interest change','Change in aggregate open interest since the last snapshot, divided by one million. Requires open interest data.'],
  atm_iv:['ATM implied volatility','Implied volatility at the money in percent. Requires an options volatility source.'],
  india_vix:['India VIX','Indian implied volatility index level. Requires an additional index feed.'],
- us_vix:['US VIX','US implied volatility index level. Requires an additional index feed.'],
- sp500_change_pct:['S&P 500','Overnight percentage change. Requires overnight market data.'],
- news_sentiment:['News sentiment','Recency-weighted sentiment between −1 and 1. Requires a news feed.']
+ us_vix:['US VIX','Previous US close-to-close percentage change. A rise reduces the experimental score. Input = tanh(−change in percent / 10).'],
+ sp500_change_pct:['S&P 500','Previous completed US session return. Input = tanh(change in percent).'],
+ news_sentiment:['News sentiment','VADER sentiment of NIFTY headlines over the preceding 24 hours, weighted by recency with a 12-hour decay time.']
 };
+const externalKeys=['us_vix','sp500_change_pct','news_sentiment'];
 const editable=['ema_cross','rsi_centered','macd_hist','adx_strength'];
 const studyKey='athena.studies.v1';
 let alternatives=[],historyItems=[],studyMinutes=[],tipAnchor=null;
@@ -40,7 +41,7 @@ function workerExplanation(w,r){
  put('workerDrivers',Object.entries(s?.contributions||{}).map(([k,v])=>(signalGuide[k]?.[0]||k)+' '+precise(v)).join('  ·  '));
 }
 function describeVariant(v){
- return [v.name,'±'+v.threshold,v.hold+' min','₹'+v.stop,...Object.entries(v.factors).filter(([,x])=>x!==1).map(([k,x])=>signalGuide[k][0]+' × '+x)].join(' · ');
+ return [v.name,'±'+v.threshold,v.hold+' min','₹'+v.stop,...Object.entries(v.factors).filter(([k,x])=>x!==(externalKeys.includes(k)?0:1)).map(([k,x])=>signalGuide[k][0]+' × '+x)].join(' · ');
 }
 function displayVariants(){
  el('variantList').replaceChildren();
@@ -63,9 +64,9 @@ function summaryRows(days){
  const rows=strategies(days[0]).map((r,i)=>{
   const entries=days.map(d=>strategies(d)[i]),p=r.parameters||{threshold:days[0].rules.threshold,hold:days[0].rules.hold_minutes,stop:days[0].rules.stop/100};
   const sum=k=>entries.reduce((a,e)=>a+(e[k]||0),0);
-  const trades=sum('trades'),complete=entries.every((e,j)=>!e.unresolved&&days[j].coverage.eligible>0);
+  const trades=sum('trades'),complete=entries.every((e,j)=>!e.unresolved&&!e.missing_context&&days[j].coverage.eligible>0);
   const triggers=entries.reduce((s,e)=>s+(e.decisions||[]).filter(t=>t.score!=null&&Math.abs(t.score)>=p.threshold).length,0);
-  return {name:r.strategy,threshold:p.threshold,hold:p.hold,stop:p.stop,triggers,trades,
+  return {name:r.strategy,threshold:p.threshold,hold:p.hold,stop:p.stop,triggers,trades,missing:sum('missing_context'),
    win:trades?fmt(100*sum('wins')/trades)+'%':'—',net:complete&&trades?sum('net'):null,
    drawdown:complete&&trades?Math.max(...entries.map(e=>e.drawdown)):null};
  });
@@ -81,10 +82,12 @@ function drawHistory(){
  if(!entry)return;
  const text=document.createElement('p');
  text.textContent=entry.days.join(', ')+' · Baseline ±'+entry.params.threshold+' · '+entry.params.hold+' min · ₹'+entry.params.stop+' stop · '+money(entry.params.spread)+' spread';
+ if(entry.params.reconstruct)text.textContent+=' · Historical reconstruction';
  box.append(text);
  for(const r of entry.rows){
   const line=document.createElement('p'),variant=entry.params.variants.find(v=>v.name===r.name);
   line.textContent=(variant?describeVariant(variant):r.name)+' · '+r.triggers+' signals · '+r.trades+' trades · '+r.win+' wins · '+money(r.net)+' net';
+  if(r.missing)line.textContent+=' · '+r.missing+' scores skipped for missing inputs';
   box.append(line);
  }
 }
@@ -104,6 +107,7 @@ function restoreStudy(){
  el('dataset').value=demo?'demo':'recorded';
  if(!demo){el('fromDay').value=days[0];el('toDay').value=days.at(-1)}
  for(const [id,v] of Object.entries({threshold:params.threshold,hold:params.hold,spread:params.spread/100,stopLoss:params.stop}))el(id).value=v;
+ el('contextMode').value=params.reconstruct?'reconstructed':'captured';
  alternatives=structuredClone(params.variants);displayVariants();configureLab();el('playground').open=true;
  el('experiment').scrollIntoView();put('labStatus','Settings restored. Run comparison to refresh results.');
 }
@@ -114,12 +118,16 @@ function renderStudy(){
  if(!available)return;
  const rows=summaryRows(runs);
  put('studyNote',(runs[0].demo?'Synthetic exercise':'Recorded replay')+' · '+runs.length+' session(s). Signals count qualifying scores before execution checks. A dash indicates no closed trades or incomplete results. Changes use closed net after fees.');
+ if(runs[0].context_source){
+  el('studyNote').append(' External data · '+runs[0].context_source+'. '+runs.map(d=>d.day+' · '+Object.entries(d.context_coverage).map(([k,n])=>signalGuide[k][0]+' '+n+'/'+d.timeline.length).join(', ')).join(' | '));
+ }
  for(const [i,r] of rows.entries()){
   addRow('studyResults',['',i===1?'EMA sign':'±'+r.threshold,r.hold+' min','₹'+r.stop,r.triggers,r.trades,r.win,money(r.net),
    money(i&&r.net!=null&&rows[0].net!=null?r.net-rows[0].net:null),money(r.drawdown)]);
   const b=document.createElement('button');b.textContent=r.name;
   b.onclick=()=>{el('studyStrategy').value=i;selectMinutes();location.hash='signals'};
   el('studyResults').lastChild.cells[0].append(b);
+  if(r.missing)el('studyResults').lastChild.cells[0].append(' · '+r.missing+' missing');
  }
  el('studyDay').replaceChildren(...runs.map((d,i)=>new Option(d.day,i)));
  el('studyStrategy').replaceChildren(...rows.map((r,i)=>new Option(r.name,i)));
@@ -131,7 +139,7 @@ function selectedStudy(){
 }
 function selectMinutes(){
  const {day,result}=selectedStudy(),regime=el('studyRegime').value;
- put('decisionSource',day.demo?'Synthetic demo · simulated':'Recorded session · simulated');
+ put('decisionSource',day.demo?'Synthetic demo · simulated':'Recorded session · simulated'+(day.context_source?' · Context '+day.context_source:''));
  const options=el('studyMinute'),slider=el('minuteSlider');
  const decisions=new Map(result.decisions.map(d=>[Date.parse(d.at),d]));
  studyMinutes=day.timeline.map((m,i)=>({...m,i,d:decisions.get(Date.parse(m.at))})).filter(m=>!regime||regime===m.regime);
@@ -174,7 +182,10 @@ function showMinute(i){
  put('marketEvidence','One-minute change '+fmt(change)+' pts · EMA 20 / 50 '+fmt(s.ema20)+' / '+fmt(s.ema50)+' · RSI '+fmt(s.rsi)+' · MACD / signal '+fmt(a.macd)+' / '+fmt(a.macd_signal)+' · ADX '+fmt(s.adx)+' · ATR '+fmt(a.atr));
  put('bookEvidence',(m.failed.length?'Failed checks — '+m.failed.join(', '):'Feed checks passed')+' · '+
   (Object.values(m.books).map(b=>b.symbol+' spread '+money(b.spread)+' · '+b.bid_size+' bid / '+b.ask_size+' ask · '+fmt(b.age)+' s old').join(' | ')||'No eligible paired depth'));
- const drivers=Object.entries(s.contributions||{}).map(([k,v])=>[k,v*(factors[k]??1)]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+ const requested=externalKeys.filter(k=>factors[k]),missing=requested.filter(k=>!m.context?.[k]);
+ const contributions={...s.contributions};
+ for(const k of requested)if(m.context?.[k])contributions[k]=m.context[k].scaled/12;
+ const drivers=Object.entries(contributions).map(([k,v])=>[k,v*(factors[k]??1)]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
  const strongest=sign=>drivers.find(([,v])=>sign*v>0);
  const explain=sign=>{const item=strongest(sign);return item?(signalGuide[item[0]]?.[0]||item[0])+' ('+precise(item[1])+')':'none'};
  const direction=score>0?'bullish':score<0?'bearish':'flat';
@@ -185,6 +196,7 @@ function showMinute(i){
   inference+=' The '+direction+' score '+(qualified?'meets':'falls below')+' the ±'+threshold+' entry threshold.';
   if(change&&score)inference+=' The latest one-minute move '+(change*score>0?'agrees with':'opposes')+' that direction. This comparison is descriptive.';
  }
+ if(missing.length&&s.score!=null)inference='No score. Missing '+missing.map(k=>signalGuide[k][0]).join(', ')+'.';
  put('inference',inference);
  const reason=d?.reason==='neutral or unavailable'?(score==null?'signal unavailable':'score below threshold'):d?.reason;
  put('orderReason',d?d.action+' · '+reason+(d.symbol?' · '+d.symbol:'')+(d.action==='ENTRY_ORDER'?' · Waiting for a subsequent executable ask.':''):'No ledger decision.');
@@ -211,6 +223,13 @@ function showMinute(i){
     ema||effect==null?'—':precise(effect*multiplier)]);
   el('breakdown').lastChild.cells[0].append(indicatorHint(k));
  }
+ for(const k of requested){
+  const x=m.context?.[k];
+  const raw=!x?'Unavailable':k==='news_sentiment'?x.count+' headlines':x.day+' · '+fmt(x.close)+' ('+fmt(x.change_pct)+'%)';
+  addRow('breakdown',['',raw,precise(x?.scaled),precise(1/12),factors[k],x&&score!=null?precise(x.scaled*factors[k]/12):'—']);
+  el('breakdown').lastChild.cells[0].append(indicatorHint(k));
+ }
+ if(requested.length)el('formula').append(' External inputs use the transformations in their tooltips, with a fixed 1/12 weight.');
 }
 function initStudio(){
  el('signalsTab').onclick=()=>location.hash='signals';
@@ -222,18 +241,26 @@ function initStudio(){
   if(Math.abs(box.top-tipAnchor.top)>2||Math.abs(box.left-tipAnchor.left)>2)el('tip').hidden=true;
  },true);
  for(const [k,[label,description]] of Object.entries(signalGuide)){
-  const row=document.createElement('p');row.append(indicatorHint(k),' · '+description+(editable.includes(k)?'':' Unavailable in index replay.'));
+  const external=externalKeys.includes(k);
+  const row=document.createElement('p');row.append(indicatorHint(k),' · '+description+(external?' Optional external input.':editable.includes(k)?'':' Unavailable in index replay.'));
   el('guide').append(row);
-  if(!editable.includes(k))continue;
+  if(!editable.includes(k)&&!external)continue;
   const field=document.createElement('div'),input=document.createElement('input');
   input.type='number';input.min=-5;input.max=5;input.step=.01;input.value=1;input.id='factor_'+k;input.required=true;
-  input.setAttribute('aria-label',label+' multiplier');field.append(indicatorHint(k),' ×',input);el('factorFields').append(field);
+  if(external)input.value=0;
+  input.setAttribute('aria-label',label+' multiplier');field.append(indicatorHint(k),' ×',input);el(external?'externalFields':'factorFields').append(field);
  }
  const baseline=()=>({threshold:+el('threshold').value,hold:+el('hold').value,stop:+el('stopLoss').value});
  el('addVariant').onclick=()=>{
   if(!el('experiment').reportValidity())return;
   enqueue([{name:el('variantName').value.trim()||'Alternative '+(alternatives.length+1),threshold:+el('vThreshold').value,
-   hold:+el('vHold').value,stop:+el('vStop').value,factors:Object.fromEntries(editable.map(k=>[k,+el('factor_'+k).value]))}]);
+   hold:+el('vHold').value,stop:+el('vStop').value,factors:Object.fromEntries([...editable,...externalKeys].map(k=>[k,+el('factor_'+k).value]))}]);
+ };
+ el('compareContext').onclick=()=>{
+  if(el('dataset').value==='demo')return put('variantMessage','Select Recorded NIFTY to compare external indicators.');
+  if(!el('experiment').reportValidity())return;
+  const sets=[...externalKeys.map(k=>[k]),externalKeys.slice(0,2),externalKeys];
+  enqueue(sets.map(keys=>({...baseline(),name:keys.length===1?signalGuide[keys[0]][0]:keys.length===2?'US markets':'US markets + news',factors:Object.fromEntries(keys.map(k=>[k,1]))})));
  };
  el('ablate').onclick=()=>{if(el('experiment').reportValidity())enqueue(editable.map(k=>({...baseline(),name:'Without '+signalGuide[k][0],factors:{[k]:0}})))};
  el('sweep').onclick=()=>{if(el('experiment').reportValidity())enqueue([.10,.25,.40,.60].map(threshold=>({...baseline(),threshold,name:'Threshold '+threshold.toFixed(2),factors:{}})))};

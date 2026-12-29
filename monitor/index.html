@@ -141,7 +141,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <h3 class="studyBlock">Score breakdown</h3><p id="formula"></p>
 <div class="scroll"><table><thead><tr><th>Indicator</th><th>Input</th><th>Standardised</th><th>Base weight</th><th>Multiplier</th><th>Contribution</th></tr></thead><tbody id="breakdown"></tbody></table></div>
 </div></div></section>
-<section><h2>Indicator guide</h2><p>Each input uses completed one-minute candles. Hover, focus or tap a name for its calculation. Missing inputs contribute nothing. The equal-weight fallback uses the full registry size, even when inputs are missing.</p>
+<section><h2>Indicator guide</h2><p>Technical inputs use completed one-minute candles. Hover, focus or tap a name for its calculation. The equal-weight fallback uses the full registry size. Missing required external inputs suppress the variant score.</p>
 <div id="guide"></div><p>Regimes are descriptive heuristics. ATR(14) at or above 0.15% of the last close takes priority as volatile. Otherwise ADX(14) at or above 25 indicates trending, and lower readings indicate sideways. These labels never trigger trades.</p></section>
 </div>
 <div id="opsPage" hidden>
@@ -187,6 +187,12 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <details id="playground"><summary>Parameter Playground · compare up to six alternatives</summary>
 <p>Multipliers adjust the model weights in effect at each minute. Use 0 to remove a signal, 1 to keep it, or a negative value to reverse it. The original weighted and EMA strategies always run alongside your alternatives.</p>
 <div class="grid" id="factorFields"></div>
+<h3>External indicators · recorded sessions only</h3>
+<p>Leave these multipliers at zero for the original model. A missing requested input skips that score. External inputs use a fixed weight of 1/12 before the multiplier.</p>
+<div class="grid" id="externalFields"></div>
+<div class="row"><select id="contextMode" aria-label="External data source"><option value="captured">Captured before each decision</option><option value="reconstructed">Historical reconstruction · exploratory</option></select>
+<button id="compareContext" type="button">Compare external indicators</button></div>
+<p>Compares each input alone, both US indicators together, and all three together using baseline settings. Reconstruction downloads previous US closes and dated headlines now. A 15-minute headline delay cannot prove historical availability.</p>
 <div class="grid"><label>Configuration name<input id="variantName" maxlength="40" placeholder="Alternative 1"></label>
 <label>Threshold<input type="number" id="vThreshold" min=".01" max="1" step=".01" value=".60" required></label>
 <label>Hold · min<input type="number" id="vHold" min="1" max="240" value="90" required></label>
@@ -681,7 +687,7 @@ el('experiment').onsubmit=async e=>{
  e.preventDefault();
  const selection=el('dataset').value==='demo'?['demo']:recordings.filter(d=>d>=el('fromDay').value&&d<=el('toDay').value).reverse();
  if(!selection.length){put('labStatus','Select an end date on or after the start.');return}
- const params={threshold:+el('threshold').value,hold:+el('hold').value,spread:Math.round(100*el('spread').value),stop:+el('stopLoss').value,variants:structuredClone(alternatives)};
+ const params={threshold:+el('threshold').value,hold:+el('hold').value,spread:Math.round(100*el('spread').value),stop:+el('stopLoss').value,variants:structuredClone(alternatives),reconstruct:el('contextMode').value==='reconstructed'};
  el('study').hidden=true;el('startStudy').hidden=false;
  runs=[];el('results').hidden=true;const controls=[...el('experiment').elements];controls.forEach(v=>v.disabled=true);
  try{

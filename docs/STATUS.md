@@ -1,5 +1,12 @@
 # Project Status
 
+**29 December 2026 | Strategy Studio deployed, paper worker paused.**
+[Two-session validation](STRATEGY_VALIDATION_2026-12-29.md) found no
+weighted entries at 0.60 across 650 scored minutes. Both lower-threshold
+portfolios with positive combined net depended on a single winning trade.
+One independent expiry-day trial had no executable exit. See the
+[capture audit](NIFTY_AUDIT_2026-12-29.md). Strategy settings are unchanged.
+
 **28 December 2026 | Closed, paper worker paused, REVIEW.**
 First [closing report](https://athena.s7labs.dev/#reconciliation) published.
 NSE daily figures arrived on retry. The [intraday audit](NIFTY_AUDIT_2026-12-28.md)

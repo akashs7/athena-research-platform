@@ -21,6 +21,7 @@ from paper.readiness import paired_books
 from paper.replay import frames
 from research.explorer import Explorer
 from research.indicators import indicators
+from research.context import Context, KEYS
 from research.replay import UTC, session_bounds
 
 router = APIRouter(prefix="/api/lab")
@@ -49,6 +50,7 @@ class Variant(Parameters):
 
 
 class Experiment(Parameters):
+    reconstruct: bool = Field(default=False, strict=True)
     dataset: str = Field(pattern=r"^(demo|[0-9]{4}-[0-9]{2}-[0-9]{2})$")
     spread: int = Field(default=100, ge=5, le=500, strict=True)
     variants: list[Variant] = Field(default_factory=list, max_length=6)
@@ -62,10 +64,15 @@ class Experiment(Parameters):
         return variants
 
 
-def rescore(signal, bias, factors):
+def rescore(signal, bias, factors, context=None):
     total = bias
     for key, contribution in signal["contributions"].items():
         total += contribution*factors.get(key, 1)
+    for key in KEYS:
+        if factors.get(key):
+            if not context or key not in context:
+                return None
+            total += factors[key]*context[key]["scaled"]/12
     return math.tanh(total)
 
 
@@ -168,6 +175,12 @@ def metrics(conn, broker):
 def compare(session, request, day, schedule):
     demo = request.dataset == "demo"
     start, end = session_bounds(day, schedule)
+    requested = {k for v in request.variants for k in KEYS if v.factors.get(k)}
+    if requested and demo:
+        raise HTTPException(422, "External indicators require recorded NIFTY sessions.")
+    context = Context.load(day, start, end, request.reconstruct) if requested else None
+    if context and not context.rows:
+        raise HTTPException(422, f"No captured context on {day}. Choose historical reconstruction or remove external inputs.")
     rules = Rules(threshold=request.threshold, hold_minutes=request.hold,
                   spread=request.spread, stop=request.stop*100)
     ledger = create_engine("sqlite://")
@@ -190,6 +203,8 @@ def compare(session, request, day, schedule):
                 models.add(str(signal["model"] or "default"))
             if decide:
                 timeline.append(minute_view(session, now, spot, books, check, signal, rules.spread))
+                if context:
+                    timeline[-1]["context"] = context.at(now)
                 counts["minutes"] += 1
                 counts["index"] += int(spot is not None)
                 counts["ready"] += int(check["ok"])
@@ -200,7 +215,10 @@ def compare(session, request, day, schedule):
             action = advance(weighted, now, start, end, books, spot, value, check, decide, "run", signal)
             advance(baseline, now, start, end, books, spot, trend, check, decide, "run", signal)
             for variant, config in zip(variants, request.variants):
-                adjusted = rescore(signal, timeline[-1]["inputs"].get("bias", 0), config.factors) if value is not None else None
+                adjusted = None
+                if value is not None:
+                    minute = timeline[-1]
+                    adjusted = rescore(signal, minute["inputs"].get("bias", 0), config.factors, minute.get("context"))
                 advance(variant, now, start, end, books, spot, adjusted, check, decide, "run", None)
             if explorer:
                 explorer.observe(now, decide, spot, value, books, check, signal, action, flat)
@@ -210,6 +228,9 @@ def compare(session, request, day, schedule):
         with ledger.connect() as conn:
             results = [metrics(conn, b) for b in brokers]
             comparisons = [dict(metrics(conn, b), parameters=v.model_dump()) for b,v in zip(variants, request.variants)]
+            for item in comparisons:
+                item["missing_context"] = sum(d["score"] is None and base["score"] is not None
+                                              for d,base in zip(item["decisions"], results[0]["decisions"], strict=True))
             research = None
             if explorer:
                 reasons = conn.execute(select(events.c.at, events.c.reason).where(
@@ -217,6 +238,8 @@ def compare(session, request, day, schedule):
                 research = explorer.finish(dict(reasons.all()))
         return dict(day=day, demo=demo, research=research, source="Synthetic fixture" if demo else "Groww recorder",
                     start=start, end=end, clock_seconds=3, rules=asdict(rules), models=sorted(models),
+                    context_source=("reconstructed" if request.reconstruct else "captured") if context else None,
+                    context_coverage={key:sum(key in m["context"] for m in timeline) for key in sorted(requested)},
                     coverage=dict(counts), results=results, timeline=timeline, variants=comparisons)
     finally:
         session.info.pop("lab_detail", None)
