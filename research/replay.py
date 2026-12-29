@@ -8,7 +8,7 @@ from sqlalchemy import select
 import pandas as pd
 from data_platform.features.pipeline import technical_vector
 from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
-from research.quotes import parse_index
+from research.quotes import depth_quality, parse_index
 from research.signal_model import SignalModel
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -71,9 +71,7 @@ def quality(q, at, max_age=10):
         return "future"
     if (at - utc(q.event_at)).total_seconds() > max_age:
         return "stale"
-    if min(q.bid, q.ask, q.bid_size, q.ask_size) <= 0:
-        return "invalid"
-    return "crossed" if q.bid > q.ask else "ok"
+    return depth_quality(q.bid, q.ask, q.bid_size, q.ask_size)
 
 
 def store_index(session, source, observed, spot, *, simulated, start=None, diagnostic=None):

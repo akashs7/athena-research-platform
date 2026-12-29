@@ -138,7 +138,21 @@ def test_index_rejection(db, offset, value, reason):
     assert db.query(IndexSample).count() == 0
 
 
-def test_warmup_waits_and_rejects_cached_ticks(monkeypatch):
+@pytest.mark.parametrize("seconds,remaining,retries", [(0, 60, 10), (15, 60, 3), (15, .1, 0)])
+def test_retries_are_bounded(monkeypatch, seconds, remaining, retries):
+    from unittest.mock import Mock
+    from data_platform import groww_client as broker
+    clock, feed, sleep = Mock(), Mock(), Mock()
+    clock.now.return_value = now = START+timedelta(seconds=seconds)
+    monkeypatch.setattr(broker, "datetime", clock)
+    monkeypatch.setattr(broker.time, "sleep", sleep)
+    feed.get_index_value.return_value = {}
+    assert broker._read_index(feed, START, now+timedelta(seconds=remaining), None) is None
+    assert feed.get_index_value.call_count == retries+1 and sleep.call_count == retries
+
+
+@pytest.mark.parametrize("probe_mode", ["off", "on", "failure"])
+def test_warmup_waits_and_rejects_cached_ticks(monkeypatch, probe_mode):
     from unittest.mock import Mock
     import pandas as pd
     from data_platform import groww_client as broker
@@ -159,19 +173,35 @@ def test_warmup_waits_and_rejects_cached_ticks(monkeypatch):
              trading_symbol="NIFTYCE", expiry_date=DAY, exchange_token=1,
              strike_price=25000, lot_size=65, tick_size=.05)])
     feed = client._ensure_feed.return_value
-    feed.get_index_value.side_effect = [
-        {"NSE":{"CASH":{"NIFTY":dict(value=25000,tsInMillis=ts)}}}
-        for ts in (START.timestamp()*1000-1, "bad", START.timestamp()*1000+6000,
-                   START.timestamp()*1000+9000, START.timestamp()*1000+12000)]
+    def snapshot():
+        elapsed = (now-START).total_seconds()
+        ts = {0: START.timestamp()*1000-1, .2: "bad"}.get(elapsed, now.timestamp()*1000)
+        value = 0 if elapsed == 3 else 25000
+        return {"NSE":{"CASH":{"NIFTY":dict(value=value,tsInMillis=ts)}}}
+
+    feed.get_index_value.side_effect = snapshot
     feed.get_market_depth.return_value = None
-    stages = []
+    stages, probes = [], []
+
+    def probe(at, spot):
+        probes.append((at-START).total_seconds())
+        if probe_mode == "failure":
+            raise OSError("probe write failed")
+
     stream = broker.nifty_depth_stream(client, START, START+timedelta(seconds=9),
+        index_probe=probe if probe_mode != "off" else None,
         observe_until=START+timedelta(seconds=15),
-        diagnostic=lambda kind, **info: stages.append((info["stage"], now)))
+        diagnostic=lambda kind, **info: stages.append((info.get("stage", info.get("reason", kind)), now)))
     samples = list(stream)
-    assert stages[-2:] == [("index_subscribed", START-broker.WARMUP), ("sampling", START)]
-    assert samples[0][0] == START and [len(s[2]) for s in samples] == [0, 0, 1, 0, 0]
-    feed.get_market_depth.assert_called_once()
+    if probe_mode == "failure":
+        stages.remove(("index_probe_disabled", START+timedelta(seconds=1)))
+    assert stages[-5:] == [("index_subscribed", START-broker.WARMUP), ("sampling", START),
+                           ("before_open", START), ("invalid_timestamp", START+timedelta(milliseconds=200)),
+                           ("nonpositive", START+timedelta(seconds=3))]
+    assert [(s[0]-START).total_seconds() for s in samples] == [.4, 3.2, 6, 9, 12]
+    assert probes == {"off": [], "on": [1, 2, 4, 5, 7, 8], "failure": [1]}[probe_mode]
+    assert [len(s[2]) for s in samples] == [1, 1, 1, 0, 0]
+    assert feed.get_market_depth.call_count == 3
     feed.unsubscribe_market_depth.assert_called_once()
     feed.subscribe_market_depth.assert_called_once()
     feed.unsubscribe_index_value.assert_called_once()

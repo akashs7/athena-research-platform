@@ -64,6 +64,34 @@ def test_missing_data_and_mismatch(engine, monkeypatch):
             "replay_review","missing_index_or_paired_depth"} <= set(r["flags"])
 
 
+def test_extra_index_observations_never_change_regular_results(engine):
+    with Session(engine) as s:
+        for sec, price in [(1, 25002), (2, 24999)]:
+            at = START+timedelta(seconds=sec)
+            store_index(s, rc.PROBE_SOURCE, at, dict(value=price, tsInMillis=at.timestamp()*1000),
+                        simulated=False)
+        s.commit()
+    result = rc.reconcile(engine, DAY, CAL, END, REPLAY)
+    local = result["local"]
+    assert result["status"] == "INDEX_MATCH"
+    assert local["first_observed_at"] == START.isoformat()
+    assert local["last_observed_at"] == (END-timedelta(seconds=3)).isoformat()
+    assert local["index_samples"] == local["index_probe"]["regular"]["unique_events"] == 40
+    assert local["sampled_ohlc"]["high"] == local["sampled_ohlc"]["low"] == 25000
+    assert local["index_probe"]["combined"]["high"] == 25002
+    assert local["index_probe"]["combined"]["low"] == 24999
+
+
+def test_one_sided_quotes_have_distinct_counts_and_no_pairs(engine):
+    table = rc.QuoteSample.__table__
+    with engine.begin() as conn:
+        conn.execute(table.update().where(table.c.observed_at < START+rc.MINUTE).values(bid=0, bid_size=0))
+        conn.execute(table.update().where(table.c.observed_at >= START+rc.MINUTE).values(ask=0, ask_size=0))
+    local = rc.reconcile(engine, DAY, CAL, END, REPLAY)["local"]
+    assert local["issues"] == {"no_bid": 40, "no_ask": 40}
+    assert local["paired_batches"] == 0
+
+
 def test_provider_validation(monkeypatch):
     archive = "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value\n"
     monkeypatch.setattr(rc, "fetch", lambda url: archive+"NIFTY 50,28-12-2026,100,120,90,115")

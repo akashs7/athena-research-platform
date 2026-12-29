@@ -15,7 +15,7 @@ from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSa
 from paper.broker import Book, Rules, paise
 from paper.readiness import paired_books
 from research.replay import IST, MINUTE, UTC, quality, session_bounds, utc
-from research.quotes import AUCTION_SOURCE, recording_end
+from research.quotes import AUCTION_SOURCE, PROBE_SOURCE, recording_end
 
 # Diagnostics, never a trading gate. Sampled ticks are not exchange closes.
 MAX_BPS = 5
@@ -80,6 +80,30 @@ def minute(at):
 
 def label(at):
     return at.astimezone(IST).strftime("%H:%M")
+
+
+def probe_comparison(session, start, end, prices):
+    """Compare the same session with and without the extra index observations."""
+    extra = {}
+    for tick in session.scalars(select(IndexSample).where(
+            IndexSample.source == PROBE_SOURCE, IndexSample.simulated.is_(False),
+            IndexSample.observed_at >= start, IndexSample.observed_at < end)):
+        event, seen = utc(tick.event_at), utc(tick.observed_at)
+        if start <= event <= seen <= event+timedelta(seconds=10) and math.isfinite(tick.price) and tick.price > 0:
+            extra[seen] = (event, tick.price)
+    if not extra:
+        return None
+
+    def measure(samples):
+        times = sorted(samples)
+        values = [samples[t][1] for t in times]
+        gaps = [(b-a).total_seconds() for a,b in zip([start]+times, times+[end])]
+        return dict(samples=len(times), unique_events=len({event for event,_ in samples.values()}),
+                    first_delay=(times[0]-start).total_seconds() if times else None,
+                    max_gap=round(max(gaps), 3), gaps_over_6s=sum(g > 6 for g in gaps),
+                    high=max(values, default=None), low=min(values, default=None))
+
+    return dict(regular=measure(prices), combined=measure(extra | prices))
 
 
 def scan(session, start, end, bars=None):
@@ -181,6 +205,9 @@ def scan(session, start, end, bars=None):
                 depth_startup_missing=initial_missing, depth_runtime_missing=runtime_missing,
                 depth_pending_contracts=len(pending), first_depth_wait_seconds=stats(waits),
                 interruptions=interruptions,
+                index_probe=probe_comparison(session, start, end, prices),
+                first_observed_at=next(iter(prices)).isoformat() if prices else None,
+                last_observed_at=next(reversed(prices)).isoformat() if prices else None,
                 sampled_ohlc=sampled), closes
 
 

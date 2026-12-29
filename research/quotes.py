@@ -4,6 +4,23 @@ from math import isfinite
 
 
 AUCTION_SOURCE = "groww_closing_index"
+PROBE_SOURCE = "groww_index_probe"
+
+
+def depth_quality(bid, ask, bid_size, ask_size):
+    """Only a matched zero price and size with a valid opposite side is one-sided."""
+    fields = bid, ask, bid_size, ask_size
+    if None in fields:
+        return "missing"
+    if not all(map(isfinite, fields)):
+        return "invalid"
+    if bid == bid_size == 0 and min(ask, ask_size) > 0:
+        return "no_bid"
+    if ask == ask_size == 0 and min(bid, bid_size) > 0:
+        return "no_ask"
+    if min(fields) <= 0:
+        return "invalid"
+    return "crossed" if bid > ask else "ok"
 
 
 def recording_end(day, calendar, close):
