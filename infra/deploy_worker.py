@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[1]
 payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
     add_lab(archive, "web")
-    for pattern in ("paper/*.py",
+    for pattern in ("paper/*.py", "data_platform/sentiment_client.py",
                     "research/*.py", "data_platform/storage/*.py", "data_platform/features/*.py",
                     "config/settings.py", "config/sessions.json"):
         for p in root.glob(pattern):

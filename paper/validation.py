@@ -3,6 +3,7 @@ import argparse
 import json
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -17,8 +18,9 @@ from paper.readiness import record_check
 from paper.reconciliation import MIN_COVERAGE, reconcile
 from paper.replay import run_session
 from paper.worker import database, observations, reports
-from research.replay import UTC, session_bounds
+from research.replay import IST, UTC, session_bounds
 from research.quotes import report_due
+from research.context import capture
 
 
 def audit(market, ledger, day, calendar):
@@ -133,6 +135,13 @@ def update_report(market, ledger, day, calendar, now, folder):
           "matched minutes", report["minute_reference"]["matched"], flush=True)
 
 
+def capture_context(day, schedule):
+    try:
+        capture(day, *session_bounds(day, schedule), Path("/reports"))
+    except Exception as exc:
+        print("External context unavailable:", type(exc).__name__, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--day", help="Print one completed session instead of watching for reports")
@@ -148,8 +157,13 @@ def main():
         print(json.dumps(result, indent=2))
         return
     print("Monitoring intraday and post-close reconciliation; no forward writes")
+    collector = ThreadPoolExecutor(max_workers=1)
+    task = None
     while True:
         now = datetime.now(UTC)
+        day = now.astimezone(IST).date().isoformat()
+        if day in calendar and (task is None or task.done()):
+            task = collector.submit(capture_context, day, calendar)
         try:
             operations.update(market, ledger, calendar, now, Path("/reports"))
         except Exception as exc:

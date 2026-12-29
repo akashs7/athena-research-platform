@@ -109,6 +109,13 @@ export includes individual observations and trial amounts in paise.
 
 ### Explain decisions and compare settings
 
+**Optional external indicators.** In Parameter Playground, select a recorded
+session and use **Compare external indicators** to add US VIX changes,
+S&P 500 returns and NIFTY news sentiment. Captured mode uses snapshots
+available at each decision time. Historical reconstruction uses dated
+archives and is for exploratory comparisons only. See the
+[two-session comparison and scoring assumptions](docs/EXTERNAL_INDICATORS_2026-12-29.md).
+
 1. Choose a completed recording in **Research Lab**. Open **Parameter Playground**
    and add up to six weighted alternatives. The threshold, holding period and
    stop can vary by alternative. Each uses the same spread limit and recorded

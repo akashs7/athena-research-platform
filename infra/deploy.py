@@ -30,7 +30,7 @@ def bundle(tracked=None):
                                ("worker", "infra/worker.yaml"),
                                ("monitor", "monitor/compose.yaml")):
             tar.add(ROOT/source, folder+"/compose.yaml")
-        for pattern in ("config/settings.py", "config/sessions.json", "paper/*.py",
+        for pattern in ("config/settings.py", "config/sessions.json", "paper/*.py", "data_platform/sentiment_client.py",
                         "research/*.py", "data_platform/features/*.py", "data_platform/storage/*.py"):
             for path in sorted(ROOT.glob(pattern)):
                 if tracked is not None and path.relative_to(ROOT).as_posix() not in tracked:
