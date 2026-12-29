@@ -225,10 +225,10 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <section><h3>Continuous session</h3><p id="tickRanges"></p><small id="captureQuality"></small></section>
 <section><h3>Closing observation</h3><p id="auctionStatus"></p><small id="auctionCoverage"></small></section>
 </div>
-<div class="scroll"><table><thead><tr><th>NIFTY 50</th><th>Continuous sample</th><th>NSE official</th><th>Difference · pts</th></tr></thead><tbody id="reportPrices"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>NIFTY 50</th><th>Athena</th><th>NSE official</th><th>Difference · pts</th><th>Observed · IST</th></tr></thead><tbody id="reportPrices"></tbody></table></div>
 <p id="officialNote"></p>
 <details><summary>Feed quality and replay details</summary>
-<p id="reportGaps"></p><p id="reportLatency"></p><p id="reportDepth"></p><p id="reportReplay"></p>
+<p id="reportGaps"></p><p id="reportLatency"></p><p id="reportDepth"></p><p id="reportProbe"></p><p id="reportReplay"></p>
 <div class="scroll" id="deviationTable"><table><thead><tr><th>Time · IST</th><th>Sampled</th><th>Yahoo Finance</th><th>Difference · bp</th></tr></thead><tbody id="deviationRows"></tbody></table></div>
 </details>
 <small id="reportCaveat"></small>
@@ -305,7 +305,7 @@ function addRow(id,cells){
 }
 let reportVersion=0, dailyReport=null;
 const reportReasons={
- feed_quality:'Feed gaps or invalid observations',missing_index_or_paired_depth:'Missing index or paired options',
+ feed_quality:'Check feed gaps and depth availability',missing_index_or_paired_depth:'Missing index or paired options',
  minute_deviations:'Minute prices outside tolerance',daily_deviations:'Daily differences to review',
  tick_range_deviations:'Ticks outside reference ranges',insufficient_tick_ranges:'Insufficient minute ranges',
  closing_tick_unavailable:'No fresh final index observation',closing_tick_mismatch:'Closing observation differs from NSE',
@@ -336,14 +336,20 @@ function showDailyReport(data){
  put('auctionStatus',auction?labels[auction.verification]+(last?' · '+fmt(last.price)+' at '+clock(last.event_at)+' IST':'')+(auction.difference_points!=null?' · '+fmt(auction.difference_points)+' pts':''):'No closing window data in this report.');
  put('auctionCoverage',auction?auction.minutes+' / '+auction.expected_minutes+' minutes with fresh observations · '+auction.unique_events+' distinct index updates · '+auction.invalid+' invalid':'');
  el('reportPrices').replaceChildren();
- for(const [k,label] of Object.entries({open:'Open',high:'High',low:'Low',closing:'Last tick vs close'}))
-  addRow('reportPrices',[label,fmt(q.sampled_ohlc[k]),fmt(n.ohlc[k]),fmt(n.sampled_minus_official_points[k])]);
+ const times={open:q.first_observed_at,closing:q.last_observed_at};
+ for(const [k,label] of Object.entries({open:'First sample vs open',high:'Continuous high',low:'Continuous low',closing:'Last continuous vs close'}))
+  addRow('reportPrices',[label,fmt(q.sampled_ohlc[k]),fmt(n.ohlc[k]),fmt(n.sampled_minus_official_points[k]),times[k]?clock(times[k]):'—']);
+ if(auction)addRow('reportPrices',['Closing window · '+labels[auction.verification],fmt(last?.price),fmt(n.ohlc.closing),
+  fmt(auction.difference_points),last?.observed_at?clock(last.observed_at):'—']);
  put('officialNote',n.error?'NSE daily values unavailable. Any later revision will appear here automatically.':'Continuous sampling can miss extremes. The official close includes the closing process.'+(n.review_fields?.length?' Review: '+n.review_fields.join(', ')+'.':'')+(n.retrieved_at?' NSE retrieved '+local(n.retrieved_at)+' IST.':''));
  const gaps=list=>list.length?list.slice(0,8).join(', ')+(list.length>8?' …':''):'none';
  put('reportGaps','Missing index minutes (IST): '+gaps(q.missing_index_ist)+' · Missing depth: '+gaps(q.missing_depth_ist)+' · No liquid pair: '+gaps(q.no_liquid_pair_ist));
  const lag=x=>x?fmt(x.p95)+' s':'—';
  put('reportLatency','95th percentile lag — index: '+lag(q.index_lag_seconds)+' · Depth: '+lag(q.depth_lag_seconds)+' · Longest index gap: '+fmt(q.max_index_gap_seconds)+' s');
  put('reportDepth','Depth records: '+fmt(q.depth_samples)+' · Feed issues: '+(Object.entries(q.issues).map(([k,v])=>k.replaceAll('_',' ')+': '+fmt(v)).join(', ')||'none'));
+ const probe=q.index_probe;
+ const probeStats=v=>fmt(v.unique_events)+' distinct events · High '+fmt(v.high)+' · Low '+fmt(v.low)+' · Longest gap '+fmt(v.max_gap)+' s';
+ put('reportProbe',probe?'Index sampling experiment — regular: '+probeStats(probe.regular)+' | With extra observations: '+probeStats(probe.combined):'');
  if ('opening_delay_seconds' in q) {
   const seconds=v=>v==null?'unavailable':fmt(v)+' s';
   el('reportLatency').textContent+=' | First index after open '+seconds(q.opening_delay_seconds)+' | Longest gap after first tick '+seconds(q.max_runtime_gap_seconds);

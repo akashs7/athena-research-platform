@@ -1,13 +1,14 @@
 """Run from repository root: python -m scripts.nifty_session record|replay DATE."""
 import argparse
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
 from data_platform.groww_client import GrowwClient, WARMUP, nifty_depth_stream
 from data_platform.storage.db import init_db, get_session
 from research.replay import UTC, replay, session_bounds, store, store_index
-from research.quotes import AUCTION_SOURCE, recording_end
+from research.quotes import AUCTION_SOURCE, PROBE_SOURCE, recording_end
 
 
 def diagnostic(kind, **fields):
@@ -31,8 +32,14 @@ def main():
             parser.error("Outside approved session")
         init_db()
         pending, received = {}, set()
+
+        def probe(observed, spot):
+            with get_session() as session:
+                store_index(session, PROBE_SOURCE, observed, spot, simulated=False, start=start)
+
         for observed, spot, books in nifty_depth_stream(
-                GrowwClient(), start, end, args.retain, diagnostic=diagnostic, observe_until=stop):
+                GrowwClient(), start, end, args.retain, diagnostic=diagnostic, observe_until=stop,
+                index_probe=probe if os.getenv("INDEX_PROBE_DAY") == args.day else None):
             if Path("/heartbeat").is_dir():
                 Path("/heartbeat/pulse").touch()
             with get_session() as session:

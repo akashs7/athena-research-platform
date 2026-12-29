@@ -21,6 +21,18 @@ Forward strategy evaluation has yet to begin and live execution is disabled.
 - [x] Add configurable research parameters isolated from the forward account.
 - [ ] Inspect first real recording against the post-close audit. Account for nominal vs observed clock differences.
 
+### Planned dashboard improvements
+
+- [ ] **Athena favicon.** Use the Athena logo as the browser tab icon. Verify it stays recognisable at 16 and 32 pixels on light and dark backgrounds.
+- [ ] **Signal guide.** Add a Signals tab with short explanations available on hover, keyboard focus or tap beside each indicator. Explain what it measures, its lookback, the observed value, its weight and how it pushed the score up or down. Show how the combined score compares with the strategy threshold. Distinguish missing inputs from neutral readings.
+- [ ] **Strategy explanation.** Let users select a timestamp and strategy in the decision log or Research Lab. Answer these questions using only the information available at that time.
+  1. **What did the signal show?** Give the direction, score, threshold and strongest supporting or opposing indicators.
+  2. **What did the market show?** Show the recent NIFTY move, option spread, available depth and data freshness. Flag missing evidence.
+  3. **What did the strategy infer and why?** Explain how the strategy interpreted agreement or conflict between those observations and which rules determined the decision.
+  4. **What happened?** Show the paper order and any fill with contract, quantity, price and time, or the specific reason for waiting, blocking or cancelling. Label replay and hypothetical trials separately from forward paper decisions.
+
+Show subsequent market moves and after-cost results separately from the original rationale. Verify the explanation against a filled order, a neutral signal and a blocked entry with missing depth.
+
 ## Milestone sequence
 
 | Phase | Milestone | Depends on | Estimated developer days |

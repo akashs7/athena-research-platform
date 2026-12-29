@@ -58,6 +58,29 @@ def test_neutral_stale_and_liquidity(engine):
     assert step(b, 54) == "CANCEL"
 
 
+def test_zero_bid_replaces_previous_quote_and_cannot_fill_exit(engine):
+    from types import SimpleNamespace
+    from sqlalchemy.orm import Session
+    from paper.decision import inputs
+
+    b = account(engine, hold_minutes=1)
+    assert step(b, 0, .8) == "ENTRY_ORDER"
+    assert step(b, 2) == "BUY"
+    assert step(b, 62) == "EXIT_ORDER"
+    at = START+timedelta(seconds=65)
+    contract = SimpleNamespace(symbol="NIFTY25000CE", side="CE", expiry="2026-12-29",
+                               strike=25000, lot=65, tick=.05)
+    previous = SimpleNamespace(observed_at=at-timedelta(seconds=1), event_at=at-timedelta(seconds=1),
+                               bid=99, ask=100, bid_size=65, ask_size=65)
+    latest = SimpleNamespace(observed_at=at, event_at=at, bid=0, ask=.05, bid_size=0, ask_size=65)
+    with Session() as s:
+        _, _, books = inputs(s, at, False, [], [(previous, contract), (latest, contract)], True)
+        assert not books and s.info["quality"][contract.symbol] == "no_bid"
+    assert b.step(at, START, END, books) == "WAIT"
+    assert b.step(END, START, END, []) == "UNRESOLVED"
+    assert b.state["realised"] == 0 and b.state["position"]
+
+
 def test_daily_loss_persists(engine):
     b = account(engine)
     step(b, 0, .8)

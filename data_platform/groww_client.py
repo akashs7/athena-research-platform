@@ -320,7 +320,35 @@ class GrowwClient:
 WARMUP = timedelta(minutes=2)
 
 
-def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, observe_until=None):
+def _index_snapshot(feed):
+    spot = feed.get_index_value()
+    for key in ("NSE", "CASH", "NIFTY"):
+        spot = spot.get(key) if isinstance(spot, dict) else None
+    return spot
+
+
+def _read_index(feed, start, end, diagnostic):
+    """Retry the subscribed cache, never resubscribe or accept a pre-open event."""
+    from research.quotes import parse_index
+
+    began = datetime.now(timezone.utc)
+    attempts = 10 if began < start+timedelta(seconds=3) else 3
+    for retry in range(attempts+1):
+        spot = _index_snapshot(feed)
+        now = datetime.now(timezone.utc)
+        event, _, reason = parse_index(spot, now, start)
+        if not reason or retry == attempts or now+timedelta(milliseconds=200) >= end:
+            return spot
+        if diagnostic:
+            diagnostic("index_retry", reason=reason, attempt=retry+1,
+                       observed_at=now.isoformat(), event_at=event.isoformat() if event else None)
+        time.sleep(.2)
+        if datetime.now(timezone.utc) >= end:
+            return None
+
+
+def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, observe_until=None,
+                       index_probe=None):
     """Prepare the index early, then select strikes only from in-session ticks."""
     from research.quotes import parse_index
 
@@ -365,18 +393,17 @@ def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, obse
         stage("sampling")
         stop = observe_until or end
         while start <= datetime.now(timezone.utc) < stop:
-            spot = feed.get_index_value()
-            for key in ("NSE", "CASH", "NIFTY"):
-                spot = spot.get(key) if isinstance(spot, dict) else None
+            cycle = datetime.now(timezone.utc)
+            spot = _read_index(feed, start, end, diagnostic) if cycle < end else _index_snapshot(feed)
             wanted = set(retained)
             now = datetime.now(timezone.utc)
             if now >= end:
                 if active:
                     feed.unsubscribe_market_depth(list(active.values()))
                     active.clear()
-                if now < stop:
+                if end <= cycle and now < stop:
                     yield now, spot, []
-                time.sleep(3)
+                    time.sleep(3)
                 continue
             _, price, reason = parse_index(spot, now, start)
             if not reason:
@@ -395,7 +422,25 @@ def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, obse
             seen = datetime.now(timezone.utc)
             if start <= seen < end:
                 yield seen, spot, [(contracts[s], depth.get(i["exchange_token"])) for s, i in active.items()]
-            time.sleep(3)
+            # Retry time and optional index-only reads share the existing wait.
+            # Do not run catch-up polls after a slow write.
+            for offset in ((1, 2, 3) if index_probe else (3,)):
+                target = min(cycle+timedelta(seconds=offset), end)
+                remaining = (target-datetime.now(timezone.utc)).total_seconds()
+                if remaining <= 0:
+                    continue
+                time.sleep(remaining)
+                if offset < 3 and index_probe and datetime.now(timezone.utc) < end:
+                    try:
+                        extra = _index_snapshot(feed)
+                        observed = datetime.now(timezone.utc)
+                        if observed < end:
+                            index_probe(observed, extra)
+                    except Exception as exc:
+                        # An optional experiment must not interrupt regular recording.
+                        index_probe = None
+                        if diagnostic:
+                            diagnostic("index_probe_disabled", error=type(exc).__name__)
     finally:
         if active:
             feed.unsubscribe_market_depth(list(active.values()))

@@ -51,6 +51,40 @@ tables via init_db. Use one recorder per database. It tracks the nearest three
 strikes of the nearest expiry and keeps prior subscriptions. Repeat
 `--retain SYMBOL` for contracts to restore after restarting.
 
+### Index retries and depth availability
+
+The recorder targets one regular batch every three seconds, including time
+spent processing that batch. A rejected index snapshot triggers another read
+of the subscribed cache every 200 ms, up to ten retries during the first
+three seconds of the session and three retries thereafter. Retries end at
+the continuous close. Look for `index_retry` and `index_rejected` in recorder
+logs. The first accepted sample can still differ from the published open.
+
+Fresh quotes with zero price and quantity on one side and positive values
+on the other are classified as `no_bid` or `no_ask`. Both remain unavailable
+for execution. Inconsistent zero fields remain invalid. Historical reports
+retain their original counts. See the [29 December audit](NIFTY_AUDIT_2026-12-29.md).
+
+### Optional one-second index experiment
+
+By default no extra observations are collected. To evaluate one approved
+session, set `INDEX_PROBE_DAY=YYYY-MM-DD` in the recorder project's
+`.env` before a normal deployment outside recording hours. Use the IST
+session date. Subsequent dates automatically skip the experiment.
+
+The same recorder reads the index cache at one and two seconds between
+regular polls. Slow cycles skip missed reads. Only the extra ticks use
+`groww_index_probe`. They are excluded from signals, paper execution,
+regular OHLC, replay and closing verification. An exception during an
+extra read or write disables the probe for that process and logs
+`index_probe_disabled`.
+
+In Daily reconciliation, expand Feed quality and replay details to compare
+distinct events, ranges and maximum observation gaps. The report JSON
+also includes sample counts, opening delays and gaps over six seconds under
+`reconciliation.local.index_probe`. Compare depth lag and resource use
+with ordinary sessions before considering any permanent cadence change.
+
 ## Closing window
 
 The [NSE auction FAQ](https://nsearchives.nseindia.com/web/mediaattachment/2026-11/FAQs_for_CM_and_FO_FOR_CAS_2.0_20261109152618.pdf)

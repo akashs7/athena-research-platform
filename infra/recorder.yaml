@@ -8,6 +8,7 @@ services:
     user: "${REC_UID}:${REC_GID}"
     environment:
       HOME: /tmp
+      INDEX_PROBE_DAY: "${INDEX_PROBE_DAY:-}"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:

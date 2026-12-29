@@ -4,7 +4,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from research.quotes import recording_end, report_due
+from research.quotes import depth_quality, recording_end, report_due
 
 import psycopg2
 if __package__:
@@ -148,10 +148,13 @@ def session(day: date | None = None):
         quality = "Valid"
         if not event or None in (bid,ask,bs,qty):
             quality = "Missing"
-        elif min(bid,ask,bs,qty) <= 0 or bid > ask or event > seen:
+        elif event > seen:
             quality = "Invalid"
         elif ((now if start <= now < end else seen)-event).total_seconds() > 10:
             quality = "Stale"
+        else:
+            state = depth_quality(bid, ask, bs, qty)
+            quality = "Valid" if state == "ok" else state.replace("_", " ").capitalize()
         quotes.append([symbol,side,bid,ask,bs,qty,seen,quality])
     return dict(day=selected, days=sorted(set(calendar) | {str(now.date())}), now=now,
                 next=upcoming, hours=scheduled, heartbeat=age, active=bool(scheduled and start<=now<end),
