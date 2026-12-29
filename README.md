@@ -127,7 +127,12 @@ archives and is for exploratory comparisons only. See the
    use the baseline settings in effect when added.
 3. Run the comparison and select a strategy name to open **Signals**. Choose
    a day and minute to review the market, available depth, score calculation,
-   decision and simulated fills. The chart includes the entire session.
+   decision and simulated fills. Select a point on the NIFTY or score chart
+   to move both cursors together. Dashed lines show the entry thresholds.
+   With a regime filter the nearest matching minute is selected. Signed
+   bars show contributions before tanh. If removing the strongest driver
+   would change the signal category, the explanation shows the recalculated
+   score for that minute, holding all other terms constant.
    Forward moves are shown separately and only calculated for recordings.
    The latest paper worker observation is labelled separately from replay.
 4. Use the regime filter to examine the same strategy in different conditions.

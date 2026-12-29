@@ -32,7 +32,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 .tag{display:inline-block;background:color-mix(in srgb,currentColor 10%,transparent);color:var(--mint);border-radius:7px;padding:5px 10px;font-size:13px;font-weight:550}
 .warn,#market:not(.active){color:var(--amber)}#error,#incident,[role=alert]{color:var(--accent)}
 .analysis{grid-template-columns:1.9fr 1fr;gap:16px}.analysis section{display:flex;flex-direction:column}.analysis section>small{line-height:1.65}
-#checks{margin:22px 0 16px}#coverage{padding-top:16px;border-top:1px solid var(--line)}
+#checks{margin:12px 0}#feedStamp{margin-top:6px}
 #price{color:var(--mint)}#plot{flex:1;display:grid;align-items:center;min-height:215px}#plot svg,#labChart svg,#equity svg{width:100%;height:190px}#equity svg{height:135px}
 .empty{text-align:center;color:var(--muted);font-size:14px;padding:26px 0}.empty h2{color:var(--ink);margin:9px 0 4px;font-size:16px}
 #plot .empty svg{width:104px;height:64px}.empty svg{color:var(--blue)}
@@ -78,9 +78,49 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 #signalsPage .grid{margin-top:14px}
 #signalsPage article b{font-size:20px}
 #minuteSlider{width:100%;accent-color:var(--mint);padding:0}
-#priceTrail svg{width:100%;height:130px}
+#priceTrail svg{display:block;width:100%;height:118px;cursor:crosshair}
+#priceTrail{margin-top:16px}
+#minuteSlider{display:block;margin:0}
+#marketPage a{color:var(--blue)}
+.fold summary{color:var(--blue);cursor:pointer;font-weight:600;padding:11px 0}
+.fold+.fold{border-top:1px solid var(--line)}
+.fold .pair,#livePlots{margin:12px 0}
+#livePlots[hidden]{display:none}
+#verdict{border-left:3px solid var(--blue);border-radius:4px 10px 10px 4px;background:var(--field);padding:14px 18px;margin:16px 0}
+#inference{margin-top:6px}
+.visualPair{gap:30px;align-items:center}
+.visualPair>div,.pair>div{min-width:0}
+.valueRow{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0;font-size:14px;border-bottom:1px solid var(--line)}
+.valueRow:last-child{border:0}
+.valueRow span{color:var(--muted)}
+.valueRow strong{text-align:right;font-weight:600;overflow-wrap:anywhere}
+.positive{color:var(--mint)}.negativeValue{color:var(--accent)}
+#coverage{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#coverage div{background:var(--field);padding:9px 12px;border-radius:8px}
+#coverage strong{display:block}
+#coverage small{font-size:12px}
+.diagnostic h3{margin-top:15px}
+.barRow{display:grid;grid-template-columns:minmax(80px,125px) 1fr 80px;align-items:center;gap:10px;margin-top:8px;font-size:13px}
+.barRow button.hint{text-align:left}
+.barRow strong{text-align:right;font-weight:600}
+.barTrack{height:12px;background:var(--line);border-radius:4px;position:relative}
+.barTrack:before{content:'';position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--muted)}
+.barTrack i{position:absolute;top:0;height:100%;background:currentColor;border-radius:3px}
+.meter{position:relative;margin:28px 0 8px;border-radius:6px;height:14px;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 50%,transparent) 0 var(--low), var(--line) var(--low) var(--high), color-mix(in srgb,var(--mint) 50%,transparent) var(--high))}
+.meter i{position:absolute;top:-5px;bottom:-5px;border-left:1px solid var(--muted)}
+.meter b{position:absolute;top:50%;width:15px;height:15px;border-radius:50%;transform:translate(-50%,-50%);background:var(--ink);box-shadow:0 0 0 3px var(--panel)}
+.gaugeNumber{font-size:24px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:12px}
+.trail{background:var(--field);border-radius:10px;margin:8px 0;padding:10px 12px 0}
+.trail strong{font-size:14px}
+.trail text{fill:var(--muted)}
+#regimeStatus{display:block;text-align:center;margin-top:5px}
+@media(max-width:780px){.visualPair{gap:18px}.barRow{grid-template-columns:100px 1fr 68px;gap:6px}#previousMinute,#nextMinute,#studyMinute{font-size:13px;padding:6px}#studyMinute{min-width:0;max-width:47%}}
+
 #signalsPage a,#results a{color:var(--blue)}
 #signalsPage .pair{align-items:start}
+#signalsPage .visualPair{align-items:center}
+#scoreMeaning{display:block;color:var(--ink);margin-top:14px}
 #signalsPage .pair article{background:var(--field)}
 .tabs{min-width:0}
 @media(max-width:1180px){nav{flex-wrap:wrap}.tabs{order:3;width:100%;height:52px}}
@@ -123,26 +163,31 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div id="tip" role="tooltip" hidden></div>
 <div id="signalsPage" hidden>
 <div class="row title"><h1>Signals</h1><a href="#lab">Research Lab →</a></div>
-<section><h2>Paper worker · latest observation</h2><p id="workerSignal">Waiting for telemetry…</p><small id="workerDrivers"></small></section>
+<section id="liveSignal"><div class="row"><h2>Paper worker</h2><small id="workerSignal">Waiting for telemetry…</small></div>
+<div class="pair" id="livePlots" hidden><div id="liveGauge"></div><div id="workerDrivers"></div></div></section>
 <section><div class="row"><h2>Decision timeline</h2><span class="tag" id="decisionSource">Replay</span></div>
 <p id="startStudy">Run a comparison in the <a href="#lab">Research Lab</a> to inspect each minute and its simulated orders.</p>
 <div id="study" hidden>
 <div class="row studyBlock"><select id="studyDay" aria-label="Session"></select><select id="studyStrategy" aria-label="Strategy"></select>
 <select id="studyRegime" aria-label="Market regime"><option value="">All regimes</option><option>Trending</option><option>Sideways</option><option>Volatile</option><option>Unavailable</option></select></div>
+<div class="row"><button id="previousMinute">← Previous</button><select id="studyMinute" aria-label="Time IST"></select><button id="nextMinute">Next →</button></div>
+<small id="regimeStatus"></small>
+<div id="decisionPanel">
+<div id="verdict" aria-live="polite"><div class="row"><h3 id="orderReason"></h3><small id="minuteRegime"></small></div><div id="inference"></div></div>
+<div class="pair visualPair">
+<div><div id="scoreGauge"></div><small id="scoreMeaning"></small></div>
+<div><h3 id="driverHeading">What moved the score?</h3><div id="driverPlot"></div></div>
+</div>
+<div class="row"><h3>Full session · IST</h3><small>Choose a point to inspect that minute</small></div>
 <div id="priceTrail"></div>
 <input type="range" id="minuteSlider" aria-label="Decision minute" min="0" value="0">
-<div class="row"><button id="previousMinute">← Previous</button><select id="studyMinute" aria-label="Time IST"></select><button id="nextMinute">Next →</button></div>
-<p id="regimeStatus"></p>
-<div id="decisionPanel">
-<div class="grid" id="minuteCards"></div>
-<div class="pair"><article><h3>Market evidence</h3><p id="marketEvidence"></p><small id="bookEvidence"></small></article>
-<article><h3>Strategy inference</h3><p id="inference"></p><small id="orderReason"></small></article></div>
-<h3>Subsequent outcomes</h3><p id="later"></p><small id="relatedFills"></small>
-<h3 class="studyBlock">Score breakdown</h3><p id="formula"></p>
-<div class="scroll"><table><thead><tr><th>Indicator</th><th>Input</th><th>Standardised</th><th>Base weight</th><th>Multiplier</th><th>Contribution</th></tr></thead><tbody id="breakdown"></tbody></table></div>
+<details class="fold"><summary>Market readings and option liquidity</summary><div class="pair"><div id="marketEvidence"></div><div id="bookEvidence"></div></div></details>
+<details class="fold"><summary>Score calculation</summary><p id="formula"></p>
+<div class="scroll"><table><thead><tr><th>Indicator</th><th>Input</th><th>Standardised</th><th>Base weight</th><th>Multiplier</th><th>Contribution</th></tr></thead><tbody id="breakdown"></tbody></table></div></details>
+<details class="fold"><summary>What happened next?</summary><div class="pair"><div><h3>NIFTY change · points</h3><div id="later"></div></div><div><h3>Simulated fills</h3><p id="relatedFills"></p></div></div><small>These outcomes were unknown at decision time. Gaps and incomplete horizons have no value.</small></details>
 </div></div></section>
-<section><h2>Indicator guide</h2><p>Technical inputs use completed one-minute candles. Hover, focus or tap a name for its calculation. The equal-weight fallback uses the full registry size. Missing required external inputs suppress the variant score.</p>
-<div id="guide"></div><p>Regimes are descriptive heuristics. ATR(14) at or above 0.15% of the last close takes priority as volatile. Otherwise ADX(14) at or above 25 indicates trending, and lower readings indicate sideways. These labels never trigger trades.</p></section>
+<section><details class="fold"><summary>Indicator guide and regime definitions</summary><p>Technical inputs use completed one-minute candles. Hover, focus or tap a name for its calculation. The equal-weight fallback uses the full registry size. Missing required external inputs suppress the variant score.</p>
+<div id="guide"></div><p>Regimes are descriptive heuristics. ATR(14) at or above 0.15% of the last close takes priority as volatile. Otherwise ADX(14) at or above 25 indicates trending, and lower readings indicate sideways. These labels never trigger trades.</p></details></section>
 </div>
 <div id="opsPage" hidden>
 <div class="row title"><h1>Operations</h1><button id="opsRefresh">Refresh</button></div>
@@ -265,8 +310,10 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div class="analysis"><section><div class="row"><h2>NIFTY 50 &nbsp; <span id="price"></span></h2><span class="tag" id="market">Checking session</span></div>
 <div id="plot"></div><div class="row"><small id="range"></small><small id="next"></small></div></section>
 <section><div class="row"><h2>Feed readiness</h2><span class="tag" id="readiness">Checking</span></div>
-<p id="checks"></p><small id="coverage"></small><p id="incident" role="alert"></p></section>
-</div><section><h2>Signal explanation</h2><p id="signal"></p><small id="inputs"></small><div class="scroll"><table><thead><tr><th>Indicator</th><th>Contribution before scaling</th></tr></thead><tbody id="drivers"></tbody></table></div></section>
+<small id="feedStamp"></small><div id="checks"></div><div id="coverage"></div><p id="incident" role="alert"></p></section>
+</div><section><div class="row"><h2>Latest worker signal</h2><a href="#signals">Explore signals →</a></div>
+<div class="pair visualPair"><div id="signal"></div><div id="drivers"></div></div>
+<details class="fold"><summary>Input readings and model</summary><div id="inputs"></div></details></section>
 <section><div class="row"><h2>Option depth</h2><select id="filter" aria-label="Contract type"><option value="">Calls &amp; puts</option><option>CE</option><option>PE</option></select></div>
 <div class="scroll"><table><thead><tr><th>Contract</th><th>Bid ₹</th><th>Ask ₹</th><th>Bid size</th><th>Ask size</th><th>Observed IST</th><th>Quality</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="none" class="empty">No depth samples for this session.</div></section>
@@ -290,7 +337,8 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div class="scroll"><table><thead><tr><th>NIFTY 50</th><th>Athena</th><th>NSE official</th><th>Difference · pts</th><th>Observed · IST</th></tr></thead><tbody id="reportPrices"></tbody></table></div>
 <p id="officialNote"></p>
 <details><summary>Feed quality and replay details</summary>
-<p id="reportGaps"></p><p id="reportLatency"></p><p id="reportDepth"></p><p id="reportProbe"></p><p id="reportReplay"></p>
+<div class="pair diagnostic"><div><h3>Coverage gaps · IST</h3><div id="reportGaps"></div><h3>Latency</h3><div id="reportLatency"></div></div>
+<div><h3>Depth quality</h3><div id="reportDepth"></div><h3>Replay</h3><div id="reportReplay"></div></div></div><div id="reportProbe"></div>
 <div class="scroll" id="deviationTable"><table><thead><tr><th>Time · IST</th><th>Sampled</th><th>Yahoo Finance</th><th>Difference · bp</th></tr></thead><tbody id="deviationRows"></tbody></table></div>
 </details>
 <small id="reportCaveat"></small>
@@ -405,20 +453,7 @@ function showDailyReport(data){
  if(auction)addRow('reportPrices',['Closing window · '+labels[auction.verification],fmt(last?.price),fmt(n.ohlc.closing),
   fmt(auction.difference_points),last?.observed_at?clock(last.observed_at):'—']);
  put('officialNote',n.error?'NSE daily values unavailable. Any later revision will appear here automatically.':'Continuous sampling can miss extremes. The official close includes the closing process.'+(n.review_fields?.length?' Review: '+n.review_fields.join(', ')+'.':'')+(n.retrieved_at?' NSE retrieved '+local(n.retrieved_at)+' IST.':''));
- const gaps=list=>list.length?list.slice(0,8).join(', ')+(list.length>8?' …':''):'none';
- put('reportGaps','Missing index minutes (IST): '+gaps(q.missing_index_ist)+' · Missing depth: '+gaps(q.missing_depth_ist)+' · No liquid pair: '+gaps(q.no_liquid_pair_ist));
- const lag=x=>x?fmt(x.p95)+' s':'—';
- put('reportLatency','95th percentile lag — index: '+lag(q.index_lag_seconds)+' · Depth: '+lag(q.depth_lag_seconds)+' · Longest index gap: '+fmt(q.max_index_gap_seconds)+' s');
- put('reportDepth','Depth records: '+fmt(q.depth_samples)+' · Feed issues: '+(Object.entries(q.issues).map(([k,v])=>k.replaceAll('_',' ')+': '+fmt(v)).join(', ')||'none'));
- const probe=q.index_probe;
- const probeStats=v=>fmt(v.unique_events)+' distinct events · High '+fmt(v.high)+' · Low '+fmt(v.low)+' · Longest gap '+fmt(v.max_gap)+' s';
- put('reportProbe',probe?'Index sampling experiment — regular: '+probeStats(probe.regular)+' | With extra observations: '+probeStats(probe.combined):'');
- if ('opening_delay_seconds' in q) {
-  const seconds=v=>v==null?'unavailable':fmt(v)+' s';
-  el('reportLatency').textContent+=' | First index after open '+seconds(q.opening_delay_seconds)+' | Longest gap after first tick '+seconds(q.max_runtime_gap_seconds);
-  el('reportDepth').textContent+=' | Missing before first quote '+fmt(q.depth_startup_missing)+' | Missing after first quote '+fmt(q.depth_runtime_missing)+' | Still awaiting first quote '+fmt(q.depth_pending_contracts);
- }
- put('reportReplay','Eligible minutes: '+data.eligible_minutes+' · Worker coverage '+(data.coverage_matches?'matched':'not confirmed')+' · Mismatches with recorded cutoffs: '+fmt(data.visibility_differences)+' · Before cutoffs: '+fmt(data.legacy_differences)+' · Longest worker gap: '+fmt(data.longest_worker_gap_seconds)+' s');
+ renderDiagnostics(q,data);
  el('deviationRows').replaceChildren();el('deviationTable').hidden=!m.outliers.length;
  for(const x of m.outliers)addRow('deviationRows',[x.ist,fmt(x.sampled),fmt(x.reference),fmt(x.bps)]);
  put('reportCaveat','Index checks do not independently verify option premiums. This report never enables trading.');
@@ -458,17 +493,7 @@ function intelligence(w,r){
  const ok=active&&f?.ok;
  put('readiness',!online?'Worker offline':!active?'Outside session':ok?'Checks passed':'Not ready');
  el('readiness').className='tag'+(ok?'':' warn');
- put('checks',f?'Last check '+local(f.at)+' IST · '+Object.entries(f.checks).map(([k,v])=>k+': '+(v?'pass':'fail')).join(' · '):'Waiting for the first market session. No simulated quotes are counted.');
- put('coverage',c?c.day+' · '+c.passed+'/'+c.samples+' checks passed · '+c.incidents+' interruptions · '+f.pairs+' liquid pairs · Max index lag '+(f.max_lag==null?'—':f.max_lag.toFixed(2)+'s'):'Checks run while paused. Price units require manual verification.');
- put('incident',!online?'Worker heartbeat is stale':w.alert||'');
- el('drivers').replaceChildren();
- const score=s?.score;
- put('signal',!s?'Waiting for recorded index observations.':score==null?'Warm-up: '+s.bars+' of 50 continuous minutes':(Math.abs(score)<r.threshold?'Neutral':score>0?'Call bias':'Put bias')+' · Score '+score.toFixed(3)+' · Threshold ±'+r.threshold+' · '+(s.model?'Model '+s.model:'Equal weights'));
- put('inputs',s?local(s.at)+' IST · '+(score==null?'No score available':[['RSI',s.rsi],['EMA 20',s.ema20],['EMA 50',s.ema50],['ADX',s.adx]].map(([k,v])=>k+' '+(v?.toFixed(2)??'—')).join(' · '))+' · Signal only, not an order':'Only available indicators contribute.');
- for(const [name,n] of Object.entries(s?.contributions||{}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))){
-  addRow('drivers',['',(n>0?'+':'')+n.toFixed(5)]);
-  el('drivers').lastChild.cells[0].append(indicatorHint(name));
- }
+ renderFeed(w,r,online);
 }
 async function paper(){
  try{
@@ -515,7 +540,9 @@ async function paper(){
  el('decisions').replaceChildren();
  for(const [t,a,reason,detail] of data.decisions)addRow('decisions',[local(t),a,reason,detail.symbol||'',detail.score==null?'':'Score '+detail.score.toFixed(3)]);
  put('asof','Last ledger event: '+local(data.at)+' IST · Estimated charges · Refreshes every 15s');
- }catch{put('workerSignal','Paper telemetry unavailable.');put('workerDrivers','');put('readiness','Unavailable');put('incident','Telemetry unavailable. Displayed data may be stale.');put('notice','Paper ledger unavailable. Any displayed balances are stale.')}
+ }catch{put('workerSignal','Paper telemetry unavailable.');el('livePlots').hidden=true;
+ for(const id of ['signal','drivers','inputs','coverage','checks','feedStamp'])put(id,'');
+ el('readiness').className='tag warn';put('readiness','Unavailable');put('incident','Telemetry unavailable. Displayed data may be stale.');put('notice','Paper ledger unavailable. Any displayed balances are stale.')}
 }
 let recordings=[], runs=[];
 async function catalogue(){
