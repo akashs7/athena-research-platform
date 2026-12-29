@@ -33,12 +33,106 @@ function indicatorHint(key){
  b.onblur=b.onmouseleave=()=>el('tip').hidden=true;
  return b;
 }
+function node(tag,text,style){
+ const n=document.createElement(tag);
+ if(text!=null)n.textContent=text;
+ if(style)n.className=style;
+ return n;
+}
+function readings(id,items){
+ const elRoot=el(id);elRoot.replaceChildren();
+ for(const [name,value,style] of items){
+  const row=node('div',null,'valueRow');
+  row.append(node('span',name),node('strong',value??'—',style));
+  elRoot.append(row);
+ }
+}
+function signed(x,format=precise){return x==null?'—':(x>0?'+':'')+format(x)}
+function directionColor(x){return x>0?'positive':x<0?'negativeValue':''}
+function driverInsight(score,threshold,bias,drivers){
+ if(score==null||!drivers.length||drivers[0][1]===0)return '';
+ const [key,effect]=drivers[0],label=signalGuide[key]?.[0]||key;
+ const without=Math.tanh(drivers.slice(1).reduce((sum,[,value])=>sum+value,bias??0));
+ const side=v=>Math.abs(v)<threshold?0:Math.sign(v);
+ if(side(score)!==side(without)){
+  const status=side(without)===0?'below threshold':side(without)>0?'a call bias':'a put bias';
+  return 'Without '+label+', the score would be '+signed(without)+' ('+status+').';
+ }
+ return label+' had the largest effect, pushing the score '+(effect>0?'up':'down')+'.';
+}
+function contributionBars(id,values,indicators=true){
+ const box=el(id);box.replaceChildren();
+ if(!values.length)return put(id,'No observations available.');
+ const max=Math.max(...values.map(([,v])=>Math.abs(v??0)))||1;
+ for(const [key,value] of values){
+  const row=node('div',null,'barRow'),track=node('div',null,'barTrack'),tone=directionColor(value);
+  const bar=node('i',null,tone);
+  bar.style.width=50*Math.abs(value??0)/max+'%';
+  bar.style[value<0?'right':'left']='50%';
+  track.setAttribute('aria-hidden','true');track.append(bar);
+  row.append(indicators?indicatorHint(key):node('span',key),track,node('strong',signed(value,indicators?precise:fmt),tone));
+  box.append(row);
+ }
+}
+function gauge(id,score,threshold){
+ const box=el(id);box.replaceChildren();
+ if(score==null)return put(id,'No score available for this minute.');
+ const qualifies=Math.abs(score)>=threshold;
+ const title=qualifies?(score>0?'Call bias':'Put bias'):'Below threshold';
+ const head=node('div',null,'row'),track=node('div',null,'meter'),axis=node('div',null,'axis');
+ head.append(node('strong',signed(score),'gaugeNumber '+directionColor(score)),node('strong',title));
+ track.setAttribute('aria-hidden','true');
+ const pct=x=>50*(1+x)+'%';
+ track.style.setProperty('--low',pct(-threshold));track.style.setProperty('--high',pct(threshold));
+ for(const value of [-threshold,0,threshold,score]){
+  const mark=node(track.children.length===3?'b':'i');
+  mark.style.left=pct(value);track.append(mark);
+ }
+ axis.append(node('span','−1 Put'),node('span','0 Neutral'),node('span','Call +1'));
+ const gap=Math.abs(Math.abs(score)-threshold);
+ box.append(head,track,axis,node('small','Entry at ±'+fmt(threshold)+' · '+(gap<1e-10?'At threshold':precise(gap)+(qualifies?' beyond':' short'))));
+}
 function workerExplanation(w,r){
- const s=w.signal;
- put('workerSignal',[w.age>=0&&w.age<30?w.mode:'Stale telemetry',s?.at?local(s.at)+' IST':'',
-  s?.score==null?'Waiting for 50 complete bars':(Math.abs(s.score)<r.threshold?'Below threshold':s.score>0?'Call bias':'Put bias')+' · '+precise(s.score)+' vs ±'+r.threshold,
-  w.mode==='pause'?'New orders are paused':'Check the portfolio for executed orders'].filter(Boolean).join(' · '));
- put('workerDrivers',Object.entries(s?.contributions||{}).map(([k,v])=>(signalGuide[k]?.[0]||k)+' '+precise(v)).join('  ·  '));
+ const s=w.signal,online=w.age>=0&&w.age<30;
+ put('workerSignal',[online?w.mode:'Stale telemetry',s?.at?local(s.at)+' IST':'',
+  s?.score==null?'Waiting for 50 complete bars':'',w.mode==='pause'?'Orders paused':''].filter(Boolean).join(' · '));
+ el('livePlots').hidden=s?.score==null;
+ if(s?.score==null)return;
+ gauge('liveGauge',s.score,r.threshold);
+ contributionBars('workerDrivers',Object.entries(s.contributions||{}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])));
+}
+function renderFeed(w,r,online){
+ const f=w.feed,c=w.coverage,s=w.signal;
+ put('feedStamp',f?'Last worker check · '+local(f.at)+' IST':'Waiting for a feed check');
+ readings('checks',Object.entries(f?.checks||{}).sort((a,b)=>Number(a[1])-Number(b[1]))
+  .map(([k,v])=>[k,v?'✓ Pass':'× Fail',v?'positive':'negativeValue']));
+ const box=el('coverage');box.replaceChildren();
+ if(c){
+  for(const [k,v] of [['Session checks passed',fmt(c.passed)+' / '+fmt(c.samples)],['Interruptions',fmt(c.incidents)],['Liquid pairs',fmt(f?.pairs)],['Max index lag',f?.max_lag==null?'—':fmt(f.max_lag)+' s']]){
+   const tile=node('div');tile.append(node('small',k),node('strong',v));box.append(tile);
+  }
+ }
+ put('incident',!online?'Worker heartbeat is stale':w.alert||'');
+ gauge('signal',s?.score,r.threshold);
+ if(s?.score==null)put('signal',s?'Warm-up · '+(s.bars??0)+' of 50 completed minutes':'Waiting for the first signal.');
+ el('signal').append(node('div',s?.at?local(s.at)+' IST · '+(online?w.mode:'Stale telemetry'):'','studyBlock'));
+ contributionBars('drivers',Object.entries(s?.contributions||{}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])));
+ readings('inputs',[['Model',s?.score==null?'—':s.model??'Equal weights'],['RSI',fmt(s?.rsi)],['EMA 20',fmt(s?.ema20)],['EMA 50',fmt(s?.ema50)],['ADX',fmt(s?.adx)]]);
+}
+function renderDiagnostics(q,data){
+ const gaps=list=>list.length?list.slice(0,8).join(', ')+(list.length>8?' …':''):'None';
+ const seconds=v=>v==null?'—':fmt(v)+' s';
+ readings('reportGaps',[['Index',gaps(q.missing_index_ist)],['Depth',gaps(q.missing_depth_ist)],['No liquid pair',gaps(q.no_liquid_pair_ist)]]);
+ readings('reportLatency',[['First index after open',seconds(q.opening_delay_seconds)],['Index lag · p95',seconds(q.index_lag_seconds?.p95)],
+  ['Depth lag · p95',seconds(q.depth_lag_seconds?.p95)],['Longest index gap',seconds(q.max_index_gap_seconds)],['Longest after first tick',seconds(q.max_runtime_gap_seconds)]]);
+ readings('reportDepth',[['Records',fmt(q.depth_samples)],...Object.entries(q.issues).map(([k,v])=>[k.replaceAll('_',' '),fmt(v),'warn']),
+  ['Missing before first quote',fmt(q.depth_startup_missing)],['Missing after first quote',fmt(q.depth_runtime_missing)],['Awaiting first quote',fmt(q.depth_pending_contracts)]]);
+ readings('reportReplay',[['Eligible minutes',fmt(data.eligible_minutes)],['Worker coverage',data.coverage_matches?'Matched':'Unconfirmed'],
+  ['Mismatches with cutoffs',fmt(data.visibility_differences)],['Before cutoffs',fmt(data.legacy_differences)],['Longest worker gap',seconds(data.longest_worker_gap_seconds)]]);
+ const probe=q.index_probe;
+ readings('reportProbe',probe?['regular','combined'].map(k=>{
+  const v=probe[k];return [k==='regular'?'Regular sampling':'With extra observations',fmt(v.unique_events)+' distinct events · High '+fmt(v.high)+' · Low '+fmt(v.low)+' · Longest gap '+seconds(v.max_gap)];
+ }):[]);
 }
 function describeVariant(v){
  return [v.name,'±'+v.threshold,v.hold+' min','₹'+v.stop,...Object.entries(v.factors).filter(([k,x])=>x!==(externalKeys.includes(k)?0:1)).map(([k,x])=>signalGuide[k][0]+' × '+x)].join(' · ');
@@ -151,57 +245,94 @@ function selectMinutes(){
  put('regimeStatus',studyMinutes.length+' of '+day.timeline.length+' minutes · '+(regime||'All regimes'));
  if(studyMinutes.length)showMinute(Math.max(0,studyMinutes.findIndex(m=>m.d?.score!=null)));
 }
-function plotMarket(day,index){
- const values=day.timeline.map(m=>m.spot).filter(v=>v!=null);
- if(!values.length)return put('priceTrail','No fresh index observations.');
- const lo=Math.min(...values),hi=Math.max(...values),x=i=>10+960*i/Math.max(1,day.timeline.length-1);
- const y=v=>115-100*(v-lo)/(hi-lo||1);
- let path='',previous=false;
- day.timeline.forEach((m,i)=>{
-  if(m.spot!=null)path+=(previous?'L':'M')+x(i)+' '+y(m.spot);
-  previous=m.spot!=null;
- });
- el('priceTrail').innerHTML='<svg viewBox="0 0 980 130" preserveAspectRatio="none" role="img" aria-label="Full-session NIFTY with selected minute marked"><path stroke="var(--mint)" fill="none" stroke-width="2.5" d="'+path+'"/><path stroke="var(--amber)" stroke-width="3" d="M'+x(index)+' 0v130"/></svg>';
- const note=document.createElement('small');note.textContent='Full session · '+clock(day.start)+' – '+clock(day.end)+' IST · NIFTY '+fmt(lo)+' to '+fmt(hi)+' · Amber marks the selected minute';
- el('priceTrail').append(note);
+function plotMarket(day,index,result,threshold,ema){
+ const root=el('priceTrail');root.replaceChildren();
+ const decisions=new Map(result.decisions.map(d=>[Date.parse(d.at),d.score]));
+ const scores=day.timeline.map(m=>decisions.get(Date.parse(m.at)));
+ const prices=day.timeline.map(m=>m.spot);
+ const x=i=>1000*i/Math.max(1,day.timeline.length-1);
+ function draw(label,values,isScore){
+  const box=node('div',null,'trail'),top=node('div',null,'row');
+  const finite=values.filter(Number.isFinite);
+  if(!finite.length){box.append(node('small',label+' unavailable'));root.append(box);return}
+  const extent=Math.max(threshold,...finite.map(Math.abs));
+  const lo=isScore?-extent:Math.min(...finite),hi=isScore?extent:Math.max(...finite);
+  const y=v=>hi===lo?60:109-98*(v-lo)/(hi-lo);
+  const current=values[index],tone=isScore?'var(--blue)':'var(--mint)';
+  top.append(node('strong',label+'  '+(isScore?signed(current):fmt(current))),
+   node('small',isScore?'Dashed lines · ±'+threshold:'Range '+fmt(lo)+' – '+fmt(hi)));
+  let path='',previous=false;
+  values.forEach((v,i)=>{
+   if(Number.isFinite(v)){
+    const point=x(i).toFixed(2)+' '+y(v).toFixed(2);
+    path+=previous?(ema&&isScore?'H'+x(i).toFixed(2)+'V'+y(v).toFixed(2):'L'+point):'M'+point+'h0.1';
+   }
+   previous=Number.isFinite(v);
+  });
+  const line=(value,color,dashed)=>'<path d="M0 '+y(value)+'h1000" stroke="'+color+'" '+(dashed?'stroke-dasharray="7 5"':'')+'/>';
+  const guides=isScore?line(threshold,'var(--mint)',true)+line(0,'var(--muted)',false)+line(-threshold,'var(--accent)',true):'';
+  const cursor='<path stroke="var(--amber)" stroke-width="2" d="M'+x(index)+' 0v120"/>';
+  const dot=current==null?'':'<path stroke="var(--amber)" stroke-linecap="round" stroke-width="7" vector-effect="non-scaling-stroke" d="M'+x(index)+' '+y(current)+'h.01"/>';
+  const chart=node('div');
+  chart.innerHTML='<svg viewBox="0 0 1000 120" preserveAspectRatio="none" role="img">'+guides+
+   '<path vector-effect="non-scaling-stroke" stroke="'+tone+'" fill="none" stroke-width="1.8" d="'+path+'"/>'+cursor+dot+'</svg>';
+  chart.firstChild.setAttribute('aria-label',top.textContent+' at '+clock(day.timeline[index].at)+' IST');
+  chart.onclick=e=>{
+   const rect=chart.getBoundingClientRect(),target=(e.clientX-rect.left)/rect.width*(values.length-1);
+   showMinute(studyMinutes.reduce((best,m,i)=>Math.abs(m.i-target)<Math.abs(studyMinutes[best].i-target)?i:best,0));
+  };
+  box.append(top,chart);root.append(box);
+ }
+ draw('NIFTY 50',prices,false);
+ draw(ema?'EMA direction':'Model score',scores,true);
+ const axis=node('div',null,'axis');
+ for(const m of [day.timeline[0],day.timeline[index],day.timeline.at(-1)])axis.append(node('span',clock(m.at).slice(0,5)));
+ axis.children[1].textContent='Selected · '+axis.children[1].textContent;axis.children[1].className='warn';
+ root.append(axis);
 }
 function showMinute(i){
  const m=studyMinutes[i];if(!m)return;
  const {day,index,result}=selectedStudy(),s=m.signal,a=m.inputs,d=m.d;
  el('minuteSlider').value=i;el('studyMinute').value=i;
  el('previousMinute').disabled=i===0;el('nextMinute').disabled=i===studyMinutes.length-1;
- plotMarket(day,m.i);
+
  const ema=index===1,threshold=result.parameters?.threshold??day.rules.threshold,factors=result.parameters?.factors||{};
  const score=d?.score,qualified=score!=null&&Math.abs(score)>=threshold;
  const change=m.i>0&&m.spot!=null&&day.timeline[m.i-1].spot!=null?m.spot-day.timeline[m.i-1].spot:null;
- el('minuteCards').replaceChildren();
- for(const [title,value] of [['NIFTY',fmt(m.spot)],['Regime',m.regime],['Score',precise(score)],['Decision',d?.action||'Unavailable']]){
-  const card=document.createElement('article'),label=document.createElement('small'),b=document.createElement('b');
-  label.textContent=title;b.textContent=value;card.append(label,b);el('minuteCards').append(card);
- }
- put('marketEvidence','One-minute change '+fmt(change)+' pts · EMA 20 / 50 '+fmt(s.ema20)+' / '+fmt(s.ema50)+' · RSI '+fmt(s.rsi)+' · MACD / signal '+fmt(a.macd)+' / '+fmt(a.macd_signal)+' · ADX '+fmt(s.adx)+' · ATR '+fmt(a.atr));
- put('bookEvidence',(m.failed.length?'Failed checks — '+m.failed.join(', '):'Feed checks passed')+' · '+
-  (Object.values(m.books).map(b=>b.symbol+' spread '+money(b.spread)+' · '+b.bid_size+' bid / '+b.ask_size+' ask · '+fmt(b.age)+' s old').join(' | ')||'No eligible paired depth'));
+ plotMarket(day,m.i,result,threshold,ema);
+ gauge('scoreGauge',score,threshold);
+ put('minuteRegime',clock(m.at)+' IST · '+m.regime);
+ put('scoreMeaning',score==null?'':ema?'The faster EMA determines direction.':'Positive scores favour calls. Negative scores favour puts.');
+ readings('marketEvidence',[['NIFTY 50',fmt(m.spot)],['1-minute change',signed(change,fmt),directionColor(change)],['EMA 20 / 50',fmt(s.ema20)+' / '+fmt(s.ema50)],
+  ['RSI',fmt(s.rsi)],['MACD / signal',fmt(a.macd)+' / '+fmt(a.macd_signal)],['ADX',fmt(s.adx)],['ATR',fmt(a.atr)]]);
+ const depth=[['Feed checks',m.failed.length?m.failed.join(', '):'Passed',m.failed.length?'negativeValue':'positive']];
+ for(const b of Object.values(m.books))depth.push(['Contract',b.symbol],['Bid / ask size',fmt(b.bid_size)+' / '+fmt(b.ask_size)],['Spread / age',money(b.spread)+' / '+fmt(b.age)+' s']);
+ if(!Object.keys(m.books).length)depth.push(['Paired depth','Unavailable']);
+ readings('bookEvidence',depth);
  const requested=externalKeys.filter(k=>factors[k]),missing=requested.filter(k=>!m.context?.[k]);
  const contributions={...s.contributions};
  for(const k of requested)if(m.context?.[k])contributions[k]=m.context[k].scaled/12;
  const drivers=Object.entries(contributions).map(([k,v])=>[k,v*(factors[k]??1)]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
- const strongest=sign=>drivers.find(([,v])=>sign*v>0);
- const explain=sign=>{const item=strongest(sign);return item?(signalGuide[item[0]]?.[0]||item[0])+' ('+precise(item[1])+')':'none'};
- const direction=score>0?'bullish':score<0?'bearish':'flat';
- let inference=score==null?'No signal available. '+m.bars+' of 50 uninterrupted completed bars available.':
-  ema?'The 20-period EMA is '+(score>0?'above':score<0?'below':'equal to')+' the 50-period EMA. Only their ordering sets this signal.':
-  'Strongest upward contribution — '+explain(1)+'. Strongest downward contribution — '+explain(-1)+'.';
- if(score!=null){
-  inference+=' The '+direction+' score '+(qualified?'meets':'falls below')+' the ±'+threshold+' entry threshold.';
-  if(change&&score)inference+=' The latest one-minute move '+(change*score>0?'agrees with':'opposes')+' that direction. This comparison is descriptive.';
- }
- if(missing.length&&s.score!=null)inference='No score. Missing '+missing.map(k=>signalGuide[k][0]).join(', ')+'.';
+ put('driverHeading',ema?'EMA 20 versus EMA 50':'Score drivers · before scaling');
+ const gap=s.ema20==null||s.ema50==null?null:s.ema20-s.ema50;
+ if(score==null)put('driverPlot','Waiting for a complete signal.');
+ else if(ema)readings('driverPlot',[['Fast · 20',fmt(s.ema20)],['Slow · 50',fmt(s.ema50)],['Difference',signed(gap,fmt),directionColor(gap)]]);
+ else contributionBars('driverPlot',drivers);
+ const direction=score>0?'Bullish':score<0?'Bearish':'Flat';
+ if(!ema&&score!=null)put('scoreMeaning',driverInsight(score,threshold,a.bias,drivers));
+ let inference=score==null?(missing.length&&s.score!=null?'Missing '+missing.map(k=>signalGuide[k][0]).join(', ')+'.':
+  'No signal yet. '+m.bars+' of 50 continuous bars available.'):
+  ema?'EMA 20 is '+(score>0?'above':score<0?'below':'equal to')+' EMA 50.':
+  direction+' score '+(qualified?'meets':'falls short of')+' the entry threshold.';
+ if(score&&change)inference+=' NIFTY '+(change>0?'rose ':'fell ')+fmt(Math.abs(change))+' points in the last minute, '+(change*score>0?'in line with':'against')+' the signal.';
+ if(d?.reason==='feed gap')inference+=' Failed checks include '+(m.failed.join(', ')||'paired liquidity')+'.';
  put('inference',inference);
- const reason=d?.reason==='neutral or unavailable'?(score==null?'signal unavailable':'score below threshold'):d?.reason;
- put('orderReason',d?d.action+' · '+reason+(d.symbol?' · '+d.symbol:'')+(d.action==='ENTRY_ORDER'?' · Waiting for a subsequent executable ask.':''):'No ledger decision.');
+ const reason=d?.reason==='neutral or unavailable'?(score==null?'Signal unavailable':'Below threshold'):d?.reason;
+ const actions={ENTRY_ORDER:'Entry pending',EXIT_ORDER:'Exit pending',HOLD:'Holding',BUY:'Bought',SELL:'Sold',WAIT:'Wait',BLOCK:'Blocked',CANCEL:'Cancelled'};
+ put('orderReason',d?[actions[d.action]||d.action,reason,d.symbol].filter(Boolean).join(' · '):'No ledger decision');
  const moves=day.research?.signals.find(r=>Date.parse(r.at)===Date.parse(m.at))?.moves;
- put('later',moves?'NIFTY change in points · '+Object.entries(moves).map(([h,v])=>h+'m '+fmt(v)).join(' · '):'Forward labels unavailable for this minute.');
+ if(moves)contributionBars('later',Object.entries(moves).map(([h,v])=>[h+' min',v]),false);
+ else put('later','Forward moves unavailable for this minute.');
  const at=Date.parse(m.at);
  const fills=result.fills.filter(f=>Date.parse(f.at)>=at&&Date.parse(f.at)<at+60000);
  const fillText=f=>clock(f.at)+' '+f.action+' '+f.symbol+' × '+f.quantity+' at '+money(f.price)+' · Fees '+money(f.fee)+(f.pnl==null?'':' · Net '+money(f.pnl))+' · '+f.reason;

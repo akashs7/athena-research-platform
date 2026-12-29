@@ -33,6 +33,10 @@ runs[1].results[1].unresolved = false;
 runs[0].coverage.eligible = 0;
 assert.equal(aggregate(runs)[1].series[2].cumulative, null);
 const studio = fs.readFileSync('monitor/studio.js','utf8');
+const insight = vm.runInNewContext(studio+'\ndriverInsight');
+assert.match(insight(Math.tanh(.12),.1,.01,[['macd_hist',.08],['ema_cross',.03]]),/Without MACD histogram.*0.03998.*below threshold/);
+assert.match(insight(-.03,.1,0,[['rsi_centered',-.03]]),/pushing the score down/);
+assert.equal(insight(null,.1,0,[]),'');
 const summaries = vm.runInNewContext(studio+'\nsummaryRows',{fmt:String});
 const study = [session(500,'one'),session(-100,'two')];
 for(const d of study){
