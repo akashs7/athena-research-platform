@@ -23,6 +23,16 @@ REPORTS = Path("/reports")
 CALENDAR = Path("/sessions.json")
 
 
+@app.get("/favicon.svg")
+def favicon():
+    return FileResponse("favicon.svg", media_type="image/svg+xml")
+
+
+@app.get("/studio.js")
+def studio():
+    return FileResponse("studio.js", media_type="text/javascript")
+
+
 @app.get("/")
 def home():
     return FileResponse("index.html", headers={"Cache-Control": "no-store"})
@@ -279,7 +289,7 @@ async def protect(request: Request, call_next):
         except (jwt.PyJWTError, ValueError, TypeError):
             return JSONResponse({"detail": "Invalid Access identity"}, status_code=401)
         response = await call_next(request)
-    elif path not in ("/login", "/health") and sessions.get(token, 0) <= time.monotonic():
+    elif path not in ("/login", "/health", "/favicon.svg") and sessions.get(token, 0) <= time.monotonic():
         if path == "/":
             response = FileResponse("login.html")
         else:

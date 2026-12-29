@@ -96,6 +96,12 @@ def signal_at(session, at, bars, simulated):
     fv = technical_vector(pd.DataFrame(bars[-300:]), "NIFTY", at)
     model = SignalModel._default("NIFTY") if simulated else SignalModel.load(session, "NIFTY", as_of=at)
     result = model.score(fv)
+    if session.info.get("lab_detail"):
+        from research.indicators import extract_raw
+        session.info["lab_inputs"] = dict(
+            raw=extract_raw(fv), bias=model.bias, close=fv.price, atr=fv.atr,
+            macd=fv.macd, macd_signal=fv.macd_signal,
+            weights={k: dict(weight=w.weight, mean=w.mean, std=w.std) for k,w in model.weights.items()})
     session.info["signal"] = dict(at=at.isoformat(), score=result.score,
         model=result.snapshot_id, contributions=result.contributions,
         rsi=fv.rsi, ema20=fv.ema20, ema50=fv.ema50, adx=fv.adx)

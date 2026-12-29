@@ -107,6 +107,32 @@ Trials can overlap and share quotes. Their outcomes describe individual
 decisions and cannot be summed into achievable portfolio returns. The JSON
 export includes individual observations and trial amounts in paise.
 
+### Explain decisions and compare settings
+
+1. Choose a completed recording in **Research Lab**. Open **Parameter Playground**
+   and add up to six weighted alternatives. The threshold, holding period and
+   stop can vary by alternative. Each uses the same spread limit and recorded
+   inputs as the original weighted and EMA strategies. The synthetic demo
+   exercises the controls independently.
+2. Multiply individual model weights by a value from −5 to 5. Zero removes
+   that term without redistributing its weight. The score retains the model
+   bias and applies tanh after adjustment. The removal and threshold presets
+   use the baseline settings in effect when added.
+3. Run the comparison and select a strategy name to open **Signals**. Choose
+   a day and minute to review the market, available depth, score calculation,
+   decision and simulated fills. The chart includes the entire session.
+   Forward moves are shown separately and only calculated for recordings.
+   The latest paper worker observation is labelled separately from replay.
+4. Use the regime filter to examine the same strategy in different conditions.
+   The labels are exploratory. ATR(14) at least 0.15% of the last completed
+   close takes priority as volatile. Otherwise ADX(14) of 25 or higher means
+   trending, with lower values classified as sideways. Missing inputs yield
+   an unavailable label. These rules do not change entries or exits.
+5. Experiment history saves the latest 20 settings and summaries in this
+   browser. Restoring settings requires a new replay. Use **Export JSON**
+   for the full timeline, price observations at decisions and fill details.
+   Experiment settings never modify the paper worker or train the model.
+
 ## Run a local paper demo
 
 From the repository root, use Python 3.12 and a fresh virtual environment. The demo requires no broker credentials, SSH connection or home-server database.
