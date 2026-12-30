@@ -15,6 +15,8 @@ from paper.readiness import assess, record_check
 from paper.broker import Broker, Rules, events
 from paper.decision import inputs, advance, observation
 from research.replay import IST, session_bounds
+from research.context import Context, NEWS_TTL
+from data_platform.storage.context_store import recent
 
 ACCOUNT = "nifty-forward"
 schema = MetaData()
@@ -90,6 +92,11 @@ def snapshot(session, start, now, decide):
     ticks, rows = list(ticks), list(rows)
     session.info["visible"] = dict(index=max((t.id for t in ticks), default=0),
                                    depth=max((q.id for q, _ in rows), default=0))
+    if decide:
+        day = start.astimezone(IST).date().isoformat()
+        news = Context(recent(session, day, now-NEWS_TTL, now)).finbert_at(now)
+        session.info["finbert"] = news
+        session.info["visible"]["finbert"] = news["observed"] if news else None
     return inputs(session, now, decide, ticks, rows, False)
 
 

@@ -1,6 +1,6 @@
 """Replay on the recorded worker clock or a nominal three-second clock."""
 from collections import deque
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
@@ -8,6 +8,8 @@ from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSa
 from paper.decision import advance, inputs
 from paper.readiness import assess
 from research.replay import session_bounds, utc
+from research.context import Context
+from data_platform.storage.context_store import load_day
 
 
 def nominal_clock(start, end):
@@ -17,8 +19,14 @@ def nominal_clock(start, end):
         at += timedelta(seconds=3)
 
 
-def frames(session, day, calendar, source, simulated, spread, clock=None, *, visibility=None):
+def frames(session, day, calendar, source, simulated, spread, clock=None, *, visibility=None,
+           technical_baseline=False):
     start, end = session_bounds(day, calendar)
+    recorded = source == "groww" and not simulated and not technical_baseline
+    rows_context = load_day(session, day) if recorded else []
+    context = Context(rows_context)
+    # Preserve the pre-inference archive. A new day with no captures must fail closed.
+    legacy = day <= "2026-12-30" and not any("finbert" in row for row in rows_context)
     ticks = iter(session.scalars(select(IndexSample).where(
         IndexSample.source == source, IndexSample.simulated == simulated,
         IndexSample.observed_at >= start, IndexSample.observed_at < end
@@ -53,7 +61,16 @@ def frames(session, day, calendar, source, simulated, spread, clock=None, *, vis
         if limits is not None:
             indices = (t for t in indices if t.id <= limits["index"])
             quotes_at = (pair for pair in depth if pair[0].id <= limits["depth"])
+        session.info.pop("finbert", None)
+        if decide and limits is not None and "finbert" in limits:
+            # Pin even a missing score. A later commit must not rewrite the decision.
+            stamp = limits["finbert"]
+            news = context.finbert_at(now, cutoff=datetime.fromisoformat(stamp)) if stamp else None
+            session.info["finbert"] = news if news and news["observed"] == stamp else None
+        elif decide and recorded and not legacy and limits is None:
+            session.info["finbert"] = context.finbert_at(now)
         spot, score, books = inputs(session, now, decide, indices, quotes_at, simulated)
+        session.info.pop("finbert", None)
         check = assess(now, spot, books, session.info["ticks"], spread)
         yield now, decide, spot, score, books, check
 

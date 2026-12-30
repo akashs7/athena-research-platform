@@ -51,9 +51,15 @@ done
 # Build candidates separately so the running image tags survive a failed build.
 rec=athena-recorder-recorder
 web=athena-monitor-web
+val=athena-validation
+old_val=$(docker inspect -f '{{.Image}}' "$(compose worker ps -q validation)")
 old_rec=$(docker inspect -f '{{.Image}}' athena-recorder-recorder-1)
 old_web=$(docker inspect -f '{{.Image}}' athena-monitor-web-1)
 docker build --label "org.opencontainers.image.revision=$revision" -t "$rec:$revision" "$stage/recorder/src"
+docker build --label "org.opencontainers.image.revision=$revision" --build-arg "RECORDER=$rec:$revision" \
+    -f "$stage/worker/src/Dockerfile.validation" -t "$val:$revision" "$stage/worker/src"
+docker run --rm --network none --read-only --tmpfs /tmp --user 1000:1000 --entrypoint python \
+    "$val:$revision" -B -c 'from research.finbert import FinBERT; import paper.validation; assert FinBERT().score(["Profits rose sharply"])[0] > 0'
 docker build --label "org.opencontainers.image.revision=$revision" -t "$web:$revision" "$stage/monitor/src"
 docker run --rm --network none --entrypoint python "$rec:$revision" -B -c 'import scripts.nifty_session, paper.worker, paper.validation'
 docker run --rm --network none "$web:$revision" python -B -c 'import lab'
@@ -77,6 +83,7 @@ rollback() {
         done
     done
     docker tag "$old_rec" "$rec:latest"
+    docker tag "$old_val" "$val:latest"
     docker tag "$old_web" "$web:latest"
     recreate || echo "Rollback incomplete. Inspect Compose status immediately."
     exit 1
@@ -89,6 +96,7 @@ for p in "${projects[@]}"; do
     done
 done
 docker tag "$rec:$revision" "$rec:latest"
+docker tag "$val:$revision" "$val:latest"
 docker tag "$web:$revision" "$web:latest"
 recreate
 compose recorder exec -T recorder grep -q '^Standby' /tmp/status

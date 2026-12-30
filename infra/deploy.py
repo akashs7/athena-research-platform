@@ -41,6 +41,7 @@ def bundle(tracked=None):
                      "scripts/recorder_service.py"):
             tar.add(ROOT/name, "recorder/src/"+name)
         tar.add(ROOT/"infra/Dockerfile.recorder", "recorder/src/Dockerfile")
+        tar.add(ROOT/"infra/Dockerfile.validation", "worker/src/Dockerfile.validation")
         add_lab(tar, "monitor/src")
         for name in ("app.py", "analytics.py", "index.html", "login.html", "Dockerfile"):
             tar.add(ROOT/"monitor"/name, "monitor/src/"+name)

@@ -27,6 +27,8 @@ services:
       start_period: 10s
   validation:
     <<: *runtime
+    image: athena-validation:latest
+    tmpfs: [/tmp]
     entrypoint: ["python","-B","-u","-m","paper.validation"]
     depends_on:
       worker:

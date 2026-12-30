@@ -1,0 +1,32 @@
+# Keep CPU inference and model files out of the trading loop and recorder image.
+ARG RECORDER=athena-recorder-recorder:latest
+FROM python:3.12-slim AS inference
+RUN python -m venv --system-site-packages /opt/inference
+ENV PATH="/opt/inference/bin:$PATH"
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
+RUN pip install --no-cache-dir transformers==4.57.3 "safetensors>=0.5"
+COPY research/finbert.py /build/finbert.py
+WORKDIR /build
+RUN python - <<'PY'
+from finbert import MODEL, REVISION
+from pathlib import Path
+from urllib.request import urlopen
+from shutil import copyfileobj
+from hashlib import file_digest
+folder = Path("/opt/finbert") / REVISION
+folder.mkdir(parents=True)
+for name in ("config.json", "tokenizer_config.json", "special_tokens_map.json", "vocab.txt", "model.safetensors"):
+    url = f"https://huggingface.co/{MODEL}/resolve/{REVISION}/{name}"
+    with urlopen(url, timeout=120) as response, (folder/name).open("wb") as target:
+        copyfileobj(response, target)
+with (folder/"model.safetensors").open("rb") as weights:
+    if file_digest(weights, "sha256").hexdigest() != "e5897858ff819aad7629b96ce521ae5477952d03634ef5dd30ed2d76357a9f00":
+        raise ValueError("Unexpected FinBERT weights")
+PY
+
+FROM ${RECORDER}
+COPY --from=inference /opt /opt
+ENV PATH="/opt/inference/bin:$PATH" FINBERT_DIR=/opt/finbert HF_HUB_OFFLINE=1 \
+    HF_HOME=/tmp/hf TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+COPY research/finbert.py /app/research/finbert.py
+RUN python -B -c "from research.finbert import FinBERT; assert FinBERT().score(['Profits fell sharply'])[0] < 0"

@@ -121,9 +121,9 @@ then the normal ten-minute schedule resumes. Check the next failure for
 **Context storage.** All 37 Dec 30 snapshots were imported into PostgreSQL
 and matched the saved report. The 1,324 headline observations include
 repeats and lack original text. After deployment, new captures will retain
-the [headline and its individual VADER score](OPERATIONS.md#news-and-market-context)
-for matched comparisons with FinBERT. Neither model has been promoted to
-the forward worker.
+the [headline and both sentiment scores](OPERATIONS.md#news-and-market-context).
+The pending worker requires FinBERT for its weighted score. VADER remains
+available for research comparisons. Paper entries remain paused.
 
 **Offline sentiment study.** The [paired replay](SENTIMENT_STUDY.md) ran
 with real FinBERT weights on synthetic fixtures. The 37 archived snapshots

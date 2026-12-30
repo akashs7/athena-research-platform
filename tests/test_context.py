@@ -149,19 +149,27 @@ def test_full_news_object_and_point_in_time_capture(monkeypatch, market, tmp_pat
     <item><title>NIFTY later</title><pubDate>Tue, 29 Dec 2026 03:46:00 GMT</pubDate></item>
     </channel></rss>"""
     monkeypatch.setattr(NewsSentimentClient, "_fetch_rss", lambda *a: payload)
-    context.capture(DAY, START, END, market)
+    model = Mock()
+    model.score.return_value = [-.25]
+    completed = START + timedelta(seconds=3)
+    clock.now.side_effect = [START, START, completed]
+    context.capture(DAY, START, END, market, model)
     with Session(market) as session:
         stored = context.Context.load(DAY, START, END, False, session)
         row, = stored.rows
         item, = row["news"]
         assert row["news_model"]["version"] and row["news_model"]["name"] == "vaderSentiment"
-        assert row["observed"] == START.isoformat()
+        assert row["observed"] == completed.isoformat()
+        model.score.assert_called_once_with([item["title"]])
+        assert item["finbert_score"] == -.25
+        assert stored.finbert_at(START) is None
+        assert stored.finbert_at(completed)["scaled"] == pytest.approx(-.25)
         assert item["title"] == "NIFTY Gains & Rallies - Example"
         assert item["publisher"] == "Example" and item["url"] == "https://news.google.com/articles/abc"
         assert item["published"] == "2026-12-29T03:00:00+00:00"
         assert item["score"] == SentimentIntensityAnalyzer().polarity_scores(item["title"])["compound"]
         assert stored.at(START-timedelta(seconds=1)) == {}
-        assert stored.at(START)["news_sentiment"]["count"] == 1
+        assert stored.at(completed)["news_sentiment"]["count"] == 1
         assert not list(tmp_path.glob("*.context.json"))
 
 

@@ -108,7 +108,29 @@ def test_snapshot_uses_completed_minutes_only():
         store(session, terms, now, dict(tsInMillis=now.timestamp()*1000,
               buyBook={"1":dict(price=100, qty=65)}, sellBook={"1":dict(price=100.5, qty=65)}),
               simulated=False)
+        from data_platform.storage.context_store import save
+        from research.finbert import REVISION
+        assert w.snapshot(session, START, now, True)[1] is None
+        assert "FinBERT" in session.info["signal"]["unavailable"]
+        save(session.connection(), DAY, dict(observed=now.isoformat(), markets={},
+             finbert=dict(status="ok", revision=REVISION),
+             news=[dict(published=now.isoformat(), score=.95, finbert_score=-.6)]))
         before = w.snapshot(session, START, now, True)
+        assert session.info["signal"]["contributions"]["news_sentiment"] == pytest.approx(-.6/12)
+        assert session.info["visible"]["finbert"] == now.isoformat()
+        from paper.replay import frames
+        limits = dict(session.info["visible"])
+        late = now-timedelta(milliseconds=100)
+        save(session.connection(), DAY, dict(observed=late.isoformat(), markets={},
+             finbert=dict(status="ok", revision=REVISION),
+             news=[dict(published=late.isoformat(), score=-.9, finbert_score=.9)]))
+        def replay_score(stamp):
+            visibility = {now:dict(limits, finbert=stamp)}
+            return list(frames(session, DAY, CAL, "groww", False, 100, [(now, True)],
+                               visibility=visibility))[0][3]
+        assert replay_score(None) is None
+        assert replay_score(late.isoformat()) > before[1]
+        assert replay_score(now.isoformat()) == before[1]
         assert before[0] == 25049 and before[1] is not None and before[2][0].bid == 10000
         future = now + timedelta(seconds=2)
         store_index(session, "groww", future, dict(value=10000, tsInMillis=future.timestamp()*1000),

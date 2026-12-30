@@ -67,6 +67,11 @@ class Experiment(Parameters):
 def rescore(signal, bias, factors, context=None):
     total = bias
     for key, contribution in signal["contributions"].items():
+        if key == "news_sentiment":
+            # An explicit external VADER experiment replaces the FinBERT slot.
+            if not factors.get(key):
+                total += contribution
+            continue
         total += contribution*factors.get(key, 1)
     for key in KEYS:
         if factors.get(key):
@@ -197,13 +202,15 @@ def compare(session, request, day, schedule, *, study_contexts=None):
         explorer = None if demo else Explorer(brokers[0], end)
         counts = Counter()
         models = set()
+        options = {"technical_baseline": True} if study_contexts is not None else {}
         for now, decide, spot, score, books, check in frames(
-                session, day, schedule, "fixture" if demo else "groww", demo, rules.spread):
+                session, day, schedule, "fixture" if demo else "groww", demo, rules.spread, **options):
             signal = session.info.get("signal") or {}
             fast, slow = signal.get("ema20"), signal.get("ema50")
             trend = None
-            if score is not None and fast is not None and slow is not None:
+            if fast is not None and slow is not None:
                 trend = float(int(fast > slow)-int(fast < slow))
+            if score is not None and trend is not None:
                 models.add(str(signal["model"] or "default"))
             if decide:
                 timeline.append(minute_view(session, now, spot, books, check, signal, rules.spread))
@@ -212,7 +219,7 @@ def compare(session, request, day, schedule, *, study_contexts=None):
                 counts["minutes"] += 1
                 counts["index"] += int(spot is not None)
                 counts["ready"] += int(check["ok"])
-                counts["eligible"] += int(check["ok"] and trend is not None)
+                counts["eligible"] += int(check["ok"] and trend is not None and score is not None)
             weighted, baseline = brokers
             flat = not (weighted.state["position"] or weighted.state["pending"])
             value = score if trend is not None else None

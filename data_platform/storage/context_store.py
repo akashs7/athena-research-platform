@@ -23,6 +23,11 @@ def load_day(session, day):
     return session.scalars(_query(day).order_by(table.c.observed_at)).all()
 
 
+def recent(session, day, earliest, now):
+    return session.scalars(_query(day).where(table.c.observed_at.between(earliest, now))
+                           .order_by(table.c.observed_at)).all()
+
+
 def save(conn, day, snapshot):
     """Allow identical reimports, but never replace an observation with changed data."""
     observed = datetime.fromisoformat(snapshot["observed"])

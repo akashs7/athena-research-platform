@@ -111,17 +111,27 @@ def store_index(session, source, observed, spot, *, simulated, start=None, diagn
 def signal_at(session, at, bars, simulated):
     if len(bars) < 50:
         return None
-    fv = technical_vector(pd.DataFrame(bars[-300:]), "NIFTY", at)
+    news = session.info.get("finbert")
+    fv = technical_vector(pd.DataFrame(bars[-300:]), "NIFTY", at,
+                          news_sentiment=news["scaled"] if news else None,
+                          news_volume=news["count"] if news else None)
     model = SignalModel._default("NIFTY") if simulated else SignalModel.load(session, "NIFTY", as_of=at)
-    result = model.score(fv)
     if session.info.get("lab_detail"):
         from research.indicators import extract_raw
         session.info["lab_inputs"] = dict(
             raw=extract_raw(fv), bias=model.bias, close=fv.price, atr=fv.atr,
             macd=fv.macd, macd_signal=fv.macd_signal,
             weights={k: dict(weight=w.weight, mean=w.mean, std=w.std) for k,w in model.weights.items()})
+    if "finbert" in session.info:
+        weight = model.weights.get("news_sentiment")
+        if not news or not weight or not weight.weight or not weight.std:
+            reason = "Waiting for fresh FinBERT sentiment" if not news else "Model has no active sentiment weight"
+            session.info["signal"] = dict(at=at.isoformat(), score=None, bars=len(bars), unavailable=reason,
+                                          ema20=fv.ema20, ema50=fv.ema50, adx=fv.adx, rsi=fv.rsi)
+            return None
+    result = model.score(fv)
     session.info["signal"] = dict(at=at.isoformat(), score=result.score,
-        model=result.snapshot_id, contributions=result.contributions,
+        model=result.snapshot_id, contributions=result.contributions, finbert=news,
         rsi=fv.rsi, ema20=fv.ema20, ema50=fv.ema50, adx=fv.adx)
     return result.score
 

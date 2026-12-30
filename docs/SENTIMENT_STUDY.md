@@ -46,7 +46,8 @@ No title is sent to an inference API.
   Flat moves are counted separately. Scores inside (-0.05, 0.05) abstain.
   Hit rates use each model's directional calls. Paired rates require both
   models to call direction. Overlapping windows are correlated.
-- Compare Weighted v1 alone with the same baseline plus each news score
+- The offline study explicitly selects the technical-only Weighted v1 control
+  even on days with live FinBERT. Compare it with the same baseline plus each news score
   at 1/12 before tanh. The same Lab replay supplies quotes, spreads, fees,
   stops and holding periods. Report trades, wins, fees, net and change from
   baseline in paise, with drawdown per session. Zero trades yield zero net.

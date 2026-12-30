@@ -11,7 +11,7 @@ const signalGuide = {
  india_vix:['India VIX','Indian implied volatility index level. Requires an additional index feed.'],
  us_vix:['US VIX','Previous US close-to-close percentage change. A rise reduces the experimental score. Input = tanh(−change in percent / 10).'],
  sp500_change_pct:['S&P 500','Previous completed US session return. Input = tanh(change in percent).'],
- news_sentiment:['News sentiment','VADER sentiment of NIFTY headlines over the preceding 24 hours, weighted by recency with a 12-hour decay time.']
+ news_sentiment:['News sentiment','The weighted model uses FinBERT positive minus negative probability for NIFTY headlines. A nonzero external news multiplier replaces this input with VADER for comparison. Both use 24 hours of headlines and a 12-hour decay time.']
 };
 const externalKeys=['us_vix','sp500_change_pct','news_sentiment'];
 const editable=['ema_cross','rsi_centered','macd_hist','adx_strength'];
@@ -95,7 +95,9 @@ function gauge(id,score,threshold){
 function workerExplanation(w,r){
  const s=w.signal,online=w.age>=0&&w.age<30;
  put('workerSignal',[online?w.mode:'Stale telemetry',s?.at?local(s.at)+' IST':'',
-  s?.score==null?'Waiting for 50 complete bars':'',w.mode==='pause'?'Orders paused':''].filter(Boolean).join(' · '));
+  s?.score==null?(s?.unavailable||'Waiting for 50 complete bars'):'',
+  s?.finbert?'FinBERT '+precise(s.finbert.scaled)+' · '+s.finbert.count+' headlines · '+local(s.finbert.observed)+' IST':'',
+  w.mode==='pause'?'Orders paused':''].filter(Boolean).join(' · '));
  el('livePlots').hidden=s?.score==null;
  if(s?.score==null)return;
  gauge('liveGauge',s.score,r.threshold);
@@ -114,7 +116,7 @@ function renderFeed(w,r,online){
  }
  put('incident',!online?'Worker heartbeat is stale':w.alert||'');
  gauge('signal',s?.score,r.threshold);
- if(s?.score==null)put('signal',s?'Warm-up · '+(s.bars??0)+' of 50 completed minutes':'Waiting for the first signal.');
+ if(s?.score==null)put('signal',s?.unavailable||(s?'Warm-up · '+(s.bars??0)+' of 50 completed minutes':'Waiting for the first signal.'));
  el('signal').append(node('div',s?.at?local(s.at)+' IST · '+(online?w.mode:'Stale telemetry'):'','studyBlock'));
  contributionBars('drivers',Object.entries(s?.contributions||{}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])));
  readings('inputs',[['Model',s?.score==null?'—':s.model??'Equal weights'],['RSI',fmt(s?.rsi)],['EMA 20',fmt(s?.ema20)],['EMA 50',fmt(s?.ema50)],['ADX',fmt(s?.adx)]]);
@@ -312,7 +314,7 @@ function showMinute(i){
  const requested=externalKeys.filter(k=>factors[k]),missing=requested.filter(k=>!m.context?.[k]);
  const contributions={...s.contributions};
  for(const k of requested)if(m.context?.[k])contributions[k]=m.context[k].scaled/12;
- const drivers=Object.entries(contributions).map(([k,v])=>[k,v*(factors[k]??1)]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+ const drivers=Object.entries(contributions).map(([k,v])=>[k,v*(k==='news_sentiment'&&!factors[k]?1:(factors[k]??1))]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
  put('driverHeading',ema?'EMA 20 versus EMA 50':'Score drivers · before scaling');
  const gap=s.ema20==null||s.ema50==null?null:s.ema20-s.ema50;
  if(score==null)put('driverPlot','Waiting for a complete signal.');
@@ -321,7 +323,7 @@ function showMinute(i){
  const direction=score>0?'Bullish':score<0?'Bearish':'Flat';
  if(!ema&&score!=null)put('scoreMeaning',driverInsight(score,threshold,a.bias,drivers));
  let inference=score==null?(missing.length&&s.score!=null?'Missing '+missing.map(k=>signalGuide[k][0]).join(', ')+'.':
-  'No signal yet. '+m.bars+' of 50 continuous bars available.'):
+  s.unavailable||'No signal yet. '+m.bars+' of 50 continuous bars available.'):
   ema?'EMA 20 is '+(score>0?'above':score<0?'below':'equal to')+' EMA 50.':
   direction+' score '+(qualified?'meets':'falls short of')+' the entry threshold.';
  if(score&&change)inference+=' NIFTY '+(change>0?'rose ':'fell ')+fmt(Math.abs(change))+' points in the last minute, '+(change*score>0?'in line with':'against')+' the signal.';
@@ -354,9 +356,13 @@ function showMinute(i){
     ema||effect==null?'—':precise(effect*multiplier)]);
   el('breakdown').lastChild.cells[0].append(indicatorHint(k));
  }
+ if(s.finbert&&!factors.news_sentiment&&!ema){
+  const w=a.weights.news_sentiment,x=s.finbert;
+  addRow('breakdown',['FinBERT · '+x.count+' headlines',precise(x.scaled),precise((x.scaled-w.mean)/w.std),precise(w.weight),1,precise(s.contributions.news_sentiment)]);
+ }
  for(const k of requested){
   const x=m.context?.[k];
-  const raw=!x?'Unavailable':k==='news_sentiment'?x.count+' headlines'+(x.reused?' · prior snapshot after refresh failure':''):x.day+' · '+fmt(x.close)+' ('+fmt(x.change_pct)+'%)';
+  const raw=!x?'Unavailable':k==='news_sentiment'?'VADER · '+x.count+' headlines'+(x.reused?' · prior snapshot after refresh failure':''):x.day+' · '+fmt(x.close)+' ('+fmt(x.change_pct)+'%)';
   addRow('breakdown',['',raw,precise(x?.scaled),precise(1/12),factors[k],x&&score!=null?precise(x.scaled*factors[k]/12):'—']);
   el('breakdown').lastChild.cells[0].append(indicatorHint(k));
  }
@@ -373,13 +379,13 @@ function initStudio(){
  },true);
  for(const [k,[label,description]] of Object.entries(signalGuide)){
   const external=externalKeys.includes(k);
-  const row=document.createElement('p');row.append(indicatorHint(k),' · '+description+(external?' Optional external input.':editable.includes(k)?'':' Unavailable in index replay.'));
+  const row=document.createElement('p');row.append(indicatorHint(k),' · '+description+(k==='news_sentiment'?'':external?' Optional external input.':editable.includes(k)?'':' Unavailable in index replay.'));
   el('guide').append(row);
   if(!editable.includes(k)&&!external)continue;
   const field=document.createElement('div'),input=document.createElement('input');
   input.type='number';input.min=-5;input.max=5;input.step=.01;input.value=1;input.id='factor_'+k;input.required=true;
   if(external)input.value=0;
-  input.setAttribute('aria-label',label+' multiplier');field.append(indicatorHint(k),' ×',input);el(external?'externalFields':'factorFields').append(field);
+  input.setAttribute('aria-label',label+' multiplier');field.append(indicatorHint(k),k==='news_sentiment'?' · VADER override ×':' ×',input);el(external?'externalFields':'factorFields').append(field);
  }
  const baseline=()=>({threshold:+el('threshold').value,hold:+el('hold').value,stop:+el('stopLoss').value});
  el('addVariant').onclick=()=>{

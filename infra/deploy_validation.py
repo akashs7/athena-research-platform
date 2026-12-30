@@ -8,10 +8,11 @@ root = Path(__file__).resolve().parents[1]
 payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
     for path in [*sorted((root/"paper").glob("*.py")), root/"research/replay.py", root/"research/quotes.py",
-                 root/"research/context.py", root/"data_platform/storage/context_store.py",
+                 root/"research/context.py", root/"research/finbert.py", root/"data_platform/storage/context_store.py",
                  root/"data_platform/storage/models.py", root/"data_platform/sentiment_client.py"]:
         archive.add(path, "src/"+path.relative_to(root).as_posix())
     archive.add(root/"infra/worker.yaml", "compose.yaml")
+    archive.add(root/"infra/Dockerfile.validation", "src/Dockerfile.validation")
 
 remote = r"""
 set -euo pipefail
@@ -24,6 +25,8 @@ docker compose -f "$stage/compose.yaml" --project-directory "$PWD" config -q
 check_pause() {
 docker compose exec -T worker python -B -c 'from paper.worker import database,select,status,events,ACCOUNT; c=database("athena_paper").connect(); i=c.scalar(select(status.c.info)); s=c.scalar(select(events.c.state).where(events.c.account==ACCOUNT).order_by(events.c.at.desc()).limit(1)); print("Mode:",i["mode"],"heartbeat:",i["heartbeat"]); assert i["mode"]=="pause" and not s["position"] and not s["pending"]'
 }
+check_pause
+docker build -f "$stage/src/Dockerfile.validation" -t athena-validation:latest "$stage/src"
 check_pause
 echo '[2/4] Saving rollback files and paper database backup'
 tar -czf "$stage/previous.tgz" src compose.yaml

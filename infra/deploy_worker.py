@@ -19,6 +19,7 @@ with tarfile.open(fileobj=payload, mode="w:gz") as archive:
         archive.add(root/"monitor"/name, "web/"+name)
     archive.add(root/"infra/deploy-maintenance.sh", "restore.sh")
     archive.add(root/"infra/worker.yaml", "compose.yaml")
+    archive.add(root/"infra/Dockerfile.validation", "src/Dockerfile.validation")
 
 remote = r"""
 set -euo pipefail
@@ -40,6 +41,7 @@ docker restart athena-recorder-recorder-1
 touch src/paper/__init__.py src/config/__init__.py src/data_platform/__init__.py
 printf 'UID_HOST=%s\nGID_HOST=%s\n' "$(id -u)" "$(id -g)" > .env
 echo '[1/3] Starting paper-only worker'
+docker build -f src/Dockerfile.validation -t athena-validation:latest src
 docker compose up -d --force-recreate --wait --wait-timeout 75 || { docker compose logs --tail 12; exit 1; }
 docker compose ps
 docker exec -i athena-pg-db-1 psql -X -U postgres -d athena_paper -v ON_ERROR_STOP=1 <<'SQL'
