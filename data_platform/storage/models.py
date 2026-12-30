@@ -217,6 +217,15 @@ class ContextSnapshot(Base):
     payload: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
 
+class ArticleVersion(Base):
+    """Append-only publisher observations with separate retrieval and inference times."""
+    __tablename__ = "article_versions"
+    trading_day: Mapped[date] = mapped_column(primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    story_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
 class BrokerSnapshot(Base):
     """One independent request. Receipt time is not an exchange timestamp."""
     __tablename__ = "broker_snapshots"

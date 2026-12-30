@@ -20,7 +20,7 @@ def nominal_clock(start, end):
 
 
 def frames(session, day, calendar, source, simulated, spread, clock=None, *, visibility=None,
-           technical_baseline=False):
+           technical_baseline=False, validation=None):
     start, end = session_bounds(day, calendar)
     recorded = source == "groww" and not simulated and not technical_baseline
     rows_context = load_day(session, day) if recorded else []
@@ -69,7 +69,10 @@ def frames(session, day, calendar, source, simulated, spread, clock=None, *, vis
             session.info["finbert"] = news if news and news["observed"] == stamp else None
         elif decide and recorded and not legacy and limits is None:
             session.info["finbert"] = context.finbert_at(now)
-        spot, score, books = inputs(session, now, decide, indices, quotes_at, simulated)
+        if validation is not None:
+            indices = (t for t in indices if validation.tick(t, now))
+        spot, score, books = inputs(session, now, decide, indices, quotes_at, simulated,
+                                    validation=validation)
         session.info.pop("finbert", None)
         check = assess(now, spot, books, session.info["ticks"], spread)
         yield now, decide, spot, score, books, check

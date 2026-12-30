@@ -27,6 +27,8 @@ services:
       start_period: 10s
   validation:
     <<: *runtime
+    environment:
+      ATHENA_ARTICLE_FEEDS: "${ATHENA_ARTICLE_FEEDS:-}"
     image: athena-validation:latest
     tmpfs: [/tmp]
     entrypoint: ["python","-B","-u","-m","paper.validation"]

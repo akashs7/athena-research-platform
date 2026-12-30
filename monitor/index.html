@@ -124,6 +124,26 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 #signalsPage .pair article{background:var(--field)}
 .tabs{min-width:0}
 @media(max-width:1180px){nav{flex-wrap:wrap}.tabs{order:3;width:100%;height:52px}}
+.chartTools,.chartTools>div{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.chartTools{justify-content:space-between;margin:14px 0 6px}
+.chartTools button{padding:4px 10px;min-height:34px;font-size:13px}
+.chartTools button[aria-pressed=true]{background:color-mix(in srgb,var(--blue) 15%,var(--panel));border-color:var(--blue);color:var(--blue)}
+.minuteChart{position:relative;min-width:0;touch-action:pan-y;cursor:crosshair;user-select:none}
+.minuteChart canvas{display:block;width:100%}
+.chartTip{position:absolute;pointer-events:none;padding:9px 12px;font-size:12px;line-height:1.65;white-space:pre;border-radius:8px;background:var(--panel);box-shadow:0 4px 18px #0003;border:1px solid var(--line);z-index:2}
+.chartValue{display:flex;gap:6px 15px;flex-wrap:wrap;font-size:13px;margin:8px 0;color:var(--muted)}
+.chartValue b{color:var(--ink);font-size:13px}
+#plot{display:block;min-width:0}#termTitle{margin-top:18px;color:var(--blue)}
+#termMeaning{max-width:84ch;color:var(--ink)}#termExample{display:block;max-width:95ch}
+#trailMetric{margin-top:8px}
+.shortTab{display:none}
+@media(max-width:680px){
+ .tabs{justify-content:space-between;gap:2px;height:64px}
+ .tabs .icon{display:inline-block;width:18px;height:18px}
+ .tabs button{flex-direction:column;gap:3px;justify-content:center;padding:0 3px;min-width:15%;font-size:clamp(11px,3.1vw,13px)}
+ .wideTab{display:none}.shortTab{display:inline}
+ .chartTools button{padding:4px 8px}
+}
 </style>
 <header><nav><div class="brand"><svg class="owl" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" aria-hidden="true">
   <defs>
@@ -157,7 +177,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
   <path fill="#ae753c" d="M100 2L117 41 100 30ZM100 86L114 91 100 115Z"/>
   <path fill="#f6d590" d="M97 120L100 125 103 120V175L100 181 97 175Z"/>
 </svg>ATHENA</div>
-<div class="tabs"><button id="marketTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Market monitor</button><button id="paperTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M11 12v2h2v-2"/></svg>Paper portfolio</button><button id="labTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6 M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3 M8 14h8"/></svg>Research Lab</button><button id="signalsTab">Signals</button><button id="opsTab">Operations</button></div>
+<div class="tabs"><button id="marketTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span class="wideTab">Market monitor</span><span class="shortTab">Market</span></button><button id="paperTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M11 12v2h2v-2"/></svg><span class="wideTab">Paper portfolio</span><span class="shortTab">Paper</span></button><button id="labTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6 M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3 M8 14h8"/></svg><span class="wideTab">Research Lab</span><span class="shortTab">Lab</span></button><button id="signalsTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20v-3m5 3v-8m5 8V8m5 12V4"/></svg><span class="wideTab">Signals</span><span class="shortTab">Signals</span></button><button id="opsTab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m5 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg><span class="wideTab">Operations</span><span class="shortTab">Operations</span></button></div>
 <div class="tools"><span class="tag">PAPER</span><button id="theme" aria-label="Toggle light and dark theme" title="Change theme"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0"/></svg></button><button id="logout">Sign out</button></div></nav></header>
 <main>
 <div id="tip" role="tooltip" hidden></div>
@@ -165,6 +185,11 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div class="row title"><h1>Signals</h1><a href="#lab">Research Lab →</a></div>
 <section id="liveSignal"><div class="row"><h2>Paper worker</h2><small id="workerSignal">Waiting for telemetry…</small></div>
 <div class="pair" id="livePlots" hidden><div id="liveGauge"></div><div id="workerDrivers"></div></div></section>
+<section><div class="row"><h2>Signal and market history</h2><select id="forwardDay" aria-label="Recorded signal session"><option value="">Latest session</option></select></div>
+<p id="forwardStatus" role="status"></p><div id="forwardPlot"></div>
+<small>Recorded worker decisions · Positive scores favour calls, negative scores favour puts. A blank interval means no reading. A score alone does not trigger an order.</small></section>
+<section><div class="row"><h2>Understand the signals</h2><select id="explainKey" aria-label="Explain an indicator"></select></div>
+<h3 id="termTitle"></h3><p id="termMeaning"></p><small id="termExample"></small></section>
 <section><div class="row"><h2>Decision timeline</h2><span class="tag" id="decisionSource">Replay</span></div>
 <p id="startStudy">Run a comparison in the <a href="#lab">Research Lab</a> to inspect each minute and its simulated orders.</p>
 <div id="study" hidden>
@@ -179,6 +204,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div><h3 id="driverHeading">What moved the score?</h3><div id="driverPlot"></div></div>
 </div>
 <div class="row"><h3>Full session · IST</h3><small>Choose a point to inspect that minute</small></div>
+<label>Compare with NIFTY &nbsp;<select id="trailMetric"><option value="ema">EMA spread</option><option value="rsi">RSI</option><option value="macd">MACD histogram</option><option value="adx">ADX</option><option value="atr">ATR</option><option value="news">FinBERT sentiment</option></select></label>
 <div id="priceTrail"></div>
 <input type="range" id="minuteSlider" aria-label="Decision minute" min="0" value="0">
 <details class="fold"><summary>Market readings and option liquidity</summary><div class="pair"><div id="marketEvidence"></div><div id="bookEvidence"></div></div></details>
@@ -308,7 +334,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <article><small>Depth samples</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 10h12M3 14h15M3 18h8"/></svg><b id="samples">—</b><small id="contracts">Options</small></article>
 </div>
 <div class="analysis"><section><div class="row"><h2>NIFTY 50 &nbsp; <span id="price"></span></h2><span class="tag" id="market">Checking session</span></div>
-<div id="plot"></div><div class="row"><small id="range"></small><small id="next"></small></div></section>
+<div id="plot"></div><small>One-minute observations · Open, high, low and close from sampled prices. Gaps indicate missing minutes.</small><div class="row"><small id="range"></small><small id="next"></small></div></section>
 <section><div class="row"><h2>Feed readiness</h2><span class="tag" id="readiness">Checking</span></div>
 <small id="feedStamp"></small><div id="checks"></div><div id="coverage"></div><p id="incident" role="alert"></p></section>
 </div><section><div class="row"><h2>Latest worker signal</h2><a href="#signals">Explore signals →</a></div>
@@ -349,6 +375,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <small id="reportCaveat"></small>
 </div></section>
 <footer class="row"><span id="updated">Connecting…</span><span>Groww · Real observations only · Refreshes every 15s</span></footer></div></main>
+<script src="/charts.js"></script>
 <script src="/studio.js"></script>
 <script>
 const el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
@@ -362,14 +389,11 @@ function table(){
  for(const v of [name,fmt(bid),fmt(ask),fmt(bs),fmt(as),clock(ts),state]) row.insertCell().textContent=v;
  row.lastChild.className=state==='Valid'?'tag':'tag warn';
  }}
-function plot(points){
- put('price',points.length?fmt(points.at(-1)[1]):'');
- if(!points.length){el('plot').innerHTML='<div class="empty"><svg viewBox="0 0 104 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="52" cy="30" r="28" fill="currentColor" opacity=".08"/><path d="M26 47H78M36 19v21m16-28v26m16-14v17" opacity=".65"/><path stroke="var(--mint)" fill="var(--panel)" d="M32 24h8v11h-8zm16-6h8v12h-8z"/><path stroke="var(--accent)" fill="var(--panel)" d="M64 28h8v9h-8z"/><path d="M82 10v8m-4-4h8M19 28v5m-2.5-2.5h5"/></svg><h2>No index observations yet</h2>Recorded prices will appear here after the feed delivers data.</div>';return}
- const prices=points.map(p=>p[1]),lo=Math.min(...prices),hi=Math.max(...prices),first=Date.parse(points[0][0]);
- const xy=points.map(([t,p])=>[10+980*(Date.parse(t)-first)/Math.max(60000,Date.parse(points.at(-1)[0])-first),175-155*(p-lo)/(hi-lo||1)]);
- const line=xy.map(([x,y],i)=>(!i||Date.parse(points[i][0])-Date.parse(points[i-1][0])>60000?'M':'L')+x+' '+y).join(' ');
- el('plot').innerHTML='<svg viewBox="0 0 1000 190" preserveAspectRatio="none"><path stroke="var(--line)" d="M0 20H1000 M0 95H1000 M0 175H1000"/><path stroke="var(--mint)" fill="none" stroke-width="3" d="'+line+'"/>'+xy.map(([x,y])=>'<circle fill="var(--mint)" cx="'+x+'" cy="'+y+'" r="2"/>').join('')+'</svg>';
- put('range',clock(points[0][0])+' – '+clock(points.at(-1)[0])+' IST · Low '+fmt(lo)+' / High '+fmt(hi));
+function plot(d){
+ const bars=d.candles||[];
+ if(d.active&&bars.length)bars.at(-1).forming=Date.parse(d.now)-Date.parse(bars.at(-1).at)<60000;
+ put('price',bars.length?fmt(bars.at(-1).close):'');
+ marketChart.update(d.day,bars);
 }
 async function api(url,options={}){
  const res=await fetch(url,options);
@@ -411,8 +435,10 @@ async function load(){
  put('next',d.next?'Next session · '+d.next:'No future session configured');
  put('range',d.hours?d.hours.join(' – ')+' IST':'Exchange time · IST');
  if(d.active&&(!d.latest||Date.parse(d.now)-Date.parse(d.latest)>30000))put('error','No fresh index data. Check the Groww feed.');
- plot(d.points);quotes=d.quotes;table();put('updated','Updated '+clock(d.now)+' IST');
- }catch{if(id!==request)return;put('error','Cannot refresh. Data is unavailable.');for(const k of ['worker','pulse','ticks','samples','last','contracts','market','price','range','next','plot','updated'])put(k,'—');put('db','Unknown');quotes=[];table()}}
+ plot(d);quotes=d.quotes;table();put('updated','Updated '+clock(d.now)+' IST');
+ }catch{if(id!==request)return;put('error','Cannot refresh. Data is unavailable.');for(const k of ['worker','pulse','ticks','samples','last','contracts','market','price','range','next','updated'])put(k,'—');marketChart.update('',[]);put('db','Unknown');quotes=[];table()}}
+const marketChart=minuteChart('plot'),forwardChart=minuteChart('forwardPlot',true);
+initForward();
 el('refresh').onclick=el('day').onchange=load;el('filter').onchange=table;load();setInterval(load,15000)
 const money=v=>v==null?'—':(v/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
 const local=t=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
@@ -833,7 +859,7 @@ el('opsDownload').onclick=()=>{
 };
 el('opsTab').onclick=()=>location.hash='operations';setInterval(loadOps,60000);
 function route(){
- const signals=location.hash==='#signals';el('signalsPage').hidden=!signals;
+ const signals=location.hash==='#signals';el('signalsPage').hidden=!signals;if(signals)loadForward();
  const ops=location.hash==='#operations';el('opsPage').hidden=!ops;if(ops)loadOps();
  const show=location.hash==='#paper',lab=location.hash==='#lab';
  if(!show&&!lab&&!ops&&!signals)loadDailyReport();

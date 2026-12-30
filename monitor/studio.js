@@ -1,17 +1,25 @@
 // The studio reads replay responses only. Saved experiments never change worker rules.
 const signalGuide = {
- ema_cross:['EMA spread','(EMA 20 − EMA 50) / last close. Positive when the fast average leads, negative when it trails.'],
- rsi_centered:['RSI momentum','(RSI 14 − 50) / 50. Positive when smoothed gains exceed losses and negative when losses dominate.'],
- macd_hist:['MACD histogram','Subtract the 9-period signal EMA from the 12/26 MACD line and divide by ATR 14. Positive means momentum is above its smoothed baseline.'],
- adx_strength:['ADX strength','ADX 14 / 100. Higher readings indicate a stronger trend in either direction. A positive fallback weight can raise the score even in a falling market.'],
- price_vs_vwap:['VWAP distance','(Price − volume-weighted average price) / VWAP. Index samples have no traded volume.'],
- pcr:['Put/call ratio','Put open interest divided by call open interest. Requires the full option chain.'],
- oi_change:['Open interest change','Change in aggregate open interest since the last snapshot, divided by one million. Requires open interest data.'],
- atm_iv:['ATM implied volatility','Implied volatility at the money in percent. Requires an options volatility source.'],
- india_vix:['India VIX','Indian implied volatility index level. Requires an additional index feed.'],
- us_vix:['US VIX','Previous US close-to-close percentage change. A rise reduces the experimental score. Input = tanh(−change in percent / 10).'],
- sp500_change_pct:['S&P 500','Previous completed US session return. Input = tanh(change in percent).'],
- news_sentiment:['News sentiment','The weighted model uses FinBERT positive minus negative probability for NIFTY headlines. A nonzero external news multiplier replaces this input with VADER for comparison. Both use 24 hours of headlines and a 12-hour decay time.']
+ ema_cross:['EMA spread','An Exponential Moving Average (EMA) gives recent prices more weight. The 20-minute EMA reacts faster than the 50-minute EMA. Their spread is the fast average minus the slow one. A positive gap suggests upward momentum, while a narrowing gap means the two trends are converging.','If EMA 20 is 25,050 and EMA 50 is 25,000, the spread is +50 points. At a close of 25,000 the model input is 50 ÷ 25,000 = 0.002, or 0.20%.'],
+ rsi_centered:['RSI momentum','The Relative Strength Index (RSI) compares smoothed gains with losses over 14 periods. It ranges from 0 to 100. Above 50, gains dominate. Below 50, losses dominate.','The input is (RSI − 50) ÷ 50. A reading of 70 gives +0.40. Strong momentum can persist, so 70 alone does not predict a reversal.'],
+ macd_hist:['MACD histogram','Moving Average Convergence Divergence (MACD) subtracts the 26-period EMA from the 12-period EMA. Its signal line is a 9-period EMA of that difference. The histogram shows how far MACD is above or below its signal line.','A positive but shrinking histogram suggests upward momentum is weakening. The model divides the histogram by the 14-period Average True Range to account for volatility.'],
+ adx_strength:['ADX strength','The Average Directional Index (ADX) measures trend strength over 14 periods. A rising reading can accompany either a rally or a sell-off.','The model divides ADX by 100. At 30, its input is 0.30. Check the EMA spread for direction. A positive ADX weight can lift the score even in a falling market.'],
+ price_vs_vwap:['VWAP distance','Volume-Weighted Average Price (VWAP) weights each price by traded volume. Positive distance means the current price is above the volume-weighted benchmark.','Input = (price − VWAP) ÷ VWAP. NIFTY index samples lack traded volume.'],
+ pcr:['Put/call ratio','Put/Call Ratio (PCR) divides put open interest by call open interest. A ratio above one means more outstanding puts than calls.','Requires the option chain. Open positions can be hedges, so this alone cannot establish direction.'],
+ oi_change:['Open interest change','Open Interest (OI) counts outstanding contracts. An increase means more positions remain open.','The input is the change in aggregate open interest divided by one million. It does not identify buyers or sellers.'],
+ atm_iv:['ATM implied volatility','At-the-Money (ATM) refers to strikes near the index price. Implied Volatility (IV) is the volatility implied by option premiums.','Higher IV suggests a larger expected move in either direction. Requires option volatility data.'],
+ india_vix:['India VIX','India Volatility Index (VIX) measures expected volatility implied by NIFTY options.','A higher reading indicates greater expected variability. It requires a separate index feed.'],
+ us_vix:['US VIX','The United States Volatility Index (VIX) reflects expected volatility in the S&P 500. The previous completed US session provides this input.','The experimental input applies the hyperbolic tangent to the negative percentage change divided by 10. A rise reduces the score at a positive weight.'],
+ sp500_change_pct:['S&P 500','Standard & Poor’s 500 tracks large US companies. The last completed session provides a broad overnight market reference.','The experimental input applies the hyperbolic tangent to the previous percentage change.'],
+ news_sentiment:['News sentiment','FinBERT is a financial language model based on Bidirectional Encoder Representations from Transformers (BERT). Its headline score is positive probability minus negative probability.','Recent headlines carry more weight over a 24-hour window. A nonzero external multiplier in the Lab replaces this score with Valence Aware Dictionary and sEntiment Reasoner (VADER) for comparison.']
+};
+const glossary={
+ ...signalGuide,
+ spread:['Bid–ask spread','The bid is the highest displayed buying price. The ask is the lowest selling price. Their difference is the bid–ask spread, a measure of the immediate cost of crossing the market.','At a ₹100 bid and ₹100.50 ask, the spread is ₹0.50 per unit. Buying and immediately selling 65 units costs ₹32.50 before fees and slippage. This differs from the EMA spread, which compares two averages.'],
+ atr:['ATR','Average True Range (ATR) measures typical movement over 14 periods, including gaps from the previous close. It measures movement in points, without a direction.','If ATR is 30 at 25,000, typical movement is 0.12% of the index level.'],
+ options:['CE and PE','Call European (CE) and Put European (PE) are exchange labels for European-style call and put options. Calls benefit from a rise and puts from a fall, all else equal.','Bid and ask sizes are quantities at the best prices. A wide spread or insufficient size may block a paper trade even when a score crosses its threshold.'],
+ score:['Model score','The model adds weighted indicator contributions and a bias, then uses the hyperbolic tangent to keep the score between −1 and +1. The sign indicates direction. Magnitude is signal strength, not a probability.','At a threshold of 0.60, +0.65 favours a call and −0.65 favours a put. Positions, risk limits and feed checks still determine whether an order is possible.'],
+ time:['OHLC and IST','Open, High, Low and Close (OHLC) describe the first, highest, lowest and last captured prices in each minute. Indian Standard Time (IST) is used across the monitor.','A green candle closes at or above its open. A red candle closes below it. The thin wick spans the sampled high and low.']
 };
 const externalKeys=['us_vix','sp500_change_pct','news_sentiment'];
 const editable=['ema_cross','rsi_centered','macd_hist','adx_strength'];
@@ -260,7 +268,7 @@ function plotMarket(day,index,result,threshold,ema){
   const extent=Math.max(threshold,...finite.map(Math.abs));
   const lo=isScore?-extent:Math.min(...finite),hi=isScore?extent:Math.max(...finite);
   const y=v=>hi===lo?60:109-98*(v-lo)/(hi-lo);
-  const current=values[index],tone=isScore?'var(--blue)':'var(--mint)';
+  const current=values[index],tone=isScore?'var(--blue)':label==='NIFTY 50'?'var(--mint)':'var(--purple)';
   top.append(node('strong',label+'  '+(isScore?signed(current):fmt(current))),
    node('small',isScore?'Dashed lines · ±'+threshold:'Range '+fmt(lo)+' – '+fmt(hi)));
   let path='',previous=false;
@@ -272,7 +280,9 @@ function plotMarket(day,index,result,threshold,ema){
    previous=Number.isFinite(v);
   });
   const line=(value,color,dashed)=>'<path d="M0 '+y(value)+'h1000" stroke="'+color+'" '+(dashed?'stroke-dasharray="7 5"':'')+'/>';
-  const guides=isScore?line(threshold,'var(--mint)',true)+line(0,'var(--muted)',false)+line(-threshold,'var(--accent)',true):'';
+  const reference=label==='RSI'?50:0;
+  const guides=isScore?line(threshold,'var(--mint)',true)+line(0,'var(--muted)',false)+line(-threshold,'var(--accent)',true):
+   lo<reference&&hi>reference?line(reference,'var(--muted)',true):'';
   const cursor='<path stroke="var(--amber)" stroke-width="2" d="M'+x(index)+' 0v120"/>';
   const dot=current==null?'':'<path stroke="var(--amber)" stroke-linecap="round" stroke-width="7" vector-effect="non-scaling-stroke" d="M'+x(index)+' '+y(current)+'h.01"/>';
   const chart=node('div');
@@ -287,6 +297,18 @@ function plotMarket(day,index,result,threshold,ema){
  }
  draw('NIFTY 50',prices,false);
  draw(ema?'EMA direction':'Model score',scores,true);
+ const metric=el('trailMetric');
+ const readings=day.timeline.map(({signal:s,inputs:a})=>{
+  if(!s)return null;
+  switch(metric.value){
+   case 'ema':return s.ema20!=null&&s.ema50!=null?s.ema20-s.ema50:null;
+   case 'macd':return a?.macd!=null&&a.macd_signal!=null?a.macd-a.macd_signal:null;
+   case 'atr':return a?.atr;
+   case 'news':return s.finbert?.scaled;
+   default:return s[metric.value];
+  }
+ });
+ draw(metric.selectedOptions[0].textContent,readings,false);
  const axis=node('div',null,'axis');
  for(const m of [day.timeline[0],day.timeline[index],day.timeline.at(-1)])axis.append(node('span',clock(m.at).slice(0,5)));
  axis.children[1].textContent='Selected · '+axis.children[1].textContent;axis.children[1].className='warn';
@@ -377,6 +399,14 @@ function initStudio(){
   const box=tipAnchor.b.getBoundingClientRect();
   if(Math.abs(box.top-tipAnchor.top)>2||Math.abs(box.left-tipAnchor.left)>2)el('tip').hidden=true;
  },true);
+ const picker=el('explainKey');
+ for(const [k,[label]] of Object.entries(glossary))picker.add(new Option(label,k));
+ picker.onchange=()=>{
+  const [title,meaning,example]=glossary[picker.value];
+  put('termTitle',title);put('termMeaning',meaning);put('termExample',example);
+ };
+ picker.onchange();
+ el('trailMetric').onchange=()=>showMinute(+el('minuteSlider').value);
  for(const [k,[label,description]] of Object.entries(signalGuide)){
   const external=externalKeys.includes(k);
   const row=document.createElement('p');row.append(indicatorHint(k),' · '+description+(k==='news_sentiment'?'':external?' Optional external input.':editable.includes(k)?'':' Unavailable in index replay.'));
