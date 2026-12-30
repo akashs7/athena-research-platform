@@ -26,10 +26,15 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile.dashboard
-    env_file:
-      - ../.env
     environment:
       DATABASE_URL: postgresql+psycopg2://research:research@timescaledb:5432/research_platform
+      ENVIRONMENT: ${ENVIRONMENT:-local}
+      MARKETAUX_API_TOKEN: ${MARKETAUX_API_TOKEN:-}
+      MARKETAUX_DOMAINS: ${MARKETAUX_DOMAINS:-}
+      MARKETAUX_MAX_ARTICLES: ${MARKETAUX_MAX_ARTICLES:-3}
+      SENTIMENT_REFRESH_MINUTES: ${SENTIMENT_REFRESH_MINUTES:-10}
+      INGESTION_SYMBOLS: ${INGESTION_SYMBOLS:-NIFTY,BANKNIFTY}
+      FEATURE_VERSION: ${FEATURE_VERSION:-v3}
     ports:
       - "8501:8080"
     depends_on:

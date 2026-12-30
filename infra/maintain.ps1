@@ -5,7 +5,7 @@ Set-Location "$PSScriptRoot/.."
 $log = "$PSScriptRoot/../data/maintenance.log"
 New-Item -Force -ItemType Directory data | Out-Null
 $archive = [IO.Path]::GetTempFileName()
-tar.exe -czf $archive alembic.ini migrations/env.py migrations/versions/0001_baseline.py migrations/versions/0002_index_anomalies.py migrations/versions/0003_context_snapshots.py config/settings.py data_platform/storage/db.py data_platform/storage/models.py infra/maintenance.yaml infra/backup.sh infra/verify_postgres.py
+tar.exe -czf $archive alembic.ini migrations/env.py migrations/versions/0001_baseline.py migrations/versions/0002_index_anomalies.py migrations/versions/0003_context_snapshots.py migrations/versions/0004_broker_snapshots.py config/settings.py data_platform/storage/db.py data_platform/storage/models.py infra/maintenance.yaml infra/backup.sh infra/verify_postgres.py
 if ($LASTEXITCODE) { throw 'Packaging failed' }
 $payload = [Convert]::ToBase64String([IO.File]::ReadAllBytes($archive),[Base64FormattingOptions]::InsertLineBreaks)
 Remove-Item -LiteralPath $archive

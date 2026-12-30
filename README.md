@@ -34,6 +34,8 @@ See the [failed-check investigation](docs/STATUS.md) and
 ```mermaid
 flowchart LR
     G[Groww index and option feed] --> R[Session recorder]
+    I[INDmoney full quotes] --> B[Independent recorder]
+    B --> M
     R --> M[(Market PostgreSQL)]
     M --> W[Paper worker]
     W --> P[(Paper ledger and observations)]
@@ -54,6 +56,15 @@ flowchart LR
 - **Paper worker** — [worker](paper/worker.py), [decision logic](paper/decision.py) and [broker simulator](paper/broker.py). Even while paused, it checks index freshness, sampling cadence and paired liquidity. Passing these checks never starts trading. The worker restores persisted account state after a restart.
 - **Validator** — [validation](paper/validation.py) and [reconciliation](paper/reconciliation.py). It checks completed minutes, replays the session twice after close, compares recorded decisions and publishes a daily report. Missing reference data stays visible for review.
 - **Private monitor** — [FastAPI application](monitor/app.py) and [Research Lab](monitor/lab.py). Compare the weighted signal with an EMA baseline on synthetic or recorded sessions using isolated virtual accounts. The separate [Streamlit dashboard](dashboard/app.py) supports local ingestion diagnostics and model research.
+
+## Cross-broker checks
+
+The [INDmoney recorder](scripts/indmoney_service.py) samples NIFTY and front-expiry
+options in a separate container. It stores full quote responses and normalized
+prices in PostgreSQL. [Reconciliation](paper/cross_broker.py) compares the index
+and option midpoints with Groww and reports missing coverage and price differences.
+These checks use receipt times. They never supply prices to the paper worker or
+enable trading. See [setup and diagnostics](docs/OPERATIONS.md#indmoney-recording).
 
 ## Closing index reconciliation
 

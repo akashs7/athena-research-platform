@@ -21,6 +21,9 @@ def deploy(monkeypatch):
 def test_package(deploy):
     with tarfile.open(fileobj=io.BytesIO(deploy.bundle())) as tar:
         names = set(tar.getnames())
+        assert {"recorder/src/scripts/indmoney_service.py", "recorder/src/data_platform/indmoney.py",
+                "worker/src/paper/cross_broker.py"} <= names
+        assert not any("credentials.json" in n or "/private/" in n for n in names)
         for prefix in ("worker/src/", "monitor/src/runtime/"):
             assert prefix+"research/context.py" in names
             assert prefix+"data_platform/sentiment_client.py" in names

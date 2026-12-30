@@ -37,7 +37,8 @@ def bundle(tracked=None):
                     continue
                 for folder in ("recorder", "worker"):
                     tar.add(path, folder+"/src/"+path.relative_to(ROOT).as_posix())
-        for name in ("data_platform/groww_client.py", "scripts/nifty_session.py",
+        for name in ("data_platform/groww_client.py", "data_platform/indmoney.py",
+                     "scripts/indmoney_service.py", "scripts/nifty_session.py",
                      "scripts/recorder_service.py"):
             tar.add(ROOT/name, "recorder/src/"+name)
         tar.add(ROOT/"infra/Dockerfile.recorder", "recorder/src/Dockerfile")

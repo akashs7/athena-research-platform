@@ -1,5 +1,28 @@
 name: athena-recorder
 services:
+  indmoney:
+    image: athena-recorder-recorder:latest
+    pull_policy: never
+    entrypoint: ["python","-u","-m","scripts.indmoney_service"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    user: "${REC_UID}:${REC_GID}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - type: bind
+        source: ../indmoney/private
+        target: /run/indmoney
+        read_only: true
+        bind:
+          create_host_path: false
+      - ../app.secret:/run/db-password:ro
+      - ./src/config/sessions.json:/app/config/sessions.json:ro
+    logging:
+      options:
+        max-size: 5m
+        max-file: "3"
   recorder:
     build: ./src
     restart: unless-stopped

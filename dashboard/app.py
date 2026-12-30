@@ -255,8 +255,7 @@ def _run_duration(run: IngestionRun) -> str:
 st.title("Athena Research Platform — Live Monitoring")
 if settings.groww_api_key is None or settings.groww_totp_secret is None:
     st.warning(
-        "Running with MOCK DATA (no Groww credentials configured in .env). "
-        "Set GROWW_API_KEY and GROWW_TOTP_SECRET to use live data.",
+        "Running with MOCK DATA. Live capture uses the server recorder.",
         icon="⚠️",
     )
 

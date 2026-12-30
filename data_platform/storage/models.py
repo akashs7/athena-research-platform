@@ -217,6 +217,16 @@ class ContextSnapshot(Base):
     payload: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
 
+class BrokerSnapshot(Base):
+    """One independent request. Receipt time is not an exchange timestamp."""
+    __tablename__ = "broker_snapshots"
+    source: Mapped[str] = mapped_column(String(32), primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    snapshot: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    response: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
 class IndexAnomaly(Base):
     """One row per invalid NIFTY read, including repeated reads of the same event."""
     __tablename__ = "index_anomalies"
