@@ -34,6 +34,43 @@ and athena_paper under ~/athena-postgres/backups and expires dumps after
 Keep role credentials separately; database dumps do not recreate roles.
 The deployment checks restoration in temporary databases, never over originals.
 
+## News and market context
+
+The validator writes one JSONB object per capture to
+`athena_market.public.context_snapshots`. Its key is the trading date and
+the timezone-aware capture time. Each object contains US closes, news,
+and collection errors. The Lab reads these objects in capture order.
+Reconstructed searches never enter this archive.
+
+At startup the validator creates the table if needed, grants the monitor
+role SELECT and imports existing `/reports/YYYY-MM-DD.context.json` files.
+Identical imports are safe to repeat. Conflicts abort the import without
+overwriting data. Keep the original files for rollback. Alembic revision
+`0003` covers managed installations. Market database backups include the table.
+
+Run this query in `athena_market` to inspect the latest scored headlines.
+
+```sql
+SELECT s.trading_day, s.observed_at AT TIME ZONE 'Asia/Kolkata' AS captured_ist,
+       (n->>'published')::timestamptz AT TIME ZONE 'Asia/Kolkata' AS published_ist,
+       n->>'title' AS headline, n->>'publisher' AS publisher, n->>'url' AS article_url,
+       (n->>'score')::double precision AS vader_compound,
+       s.payload->'news_model'->>'version' AS vader_version, n->>'id' AS title_hash
+FROM context_snapshots AS s
+CROSS JOIN LATERAL jsonb_array_elements(s.payload->'news') AS article(n)
+WHERE n ? 'title'
+ORDER BY s.observed_at DESC, published_ist DESC
+LIMIT 50;
+```
+
+The capture time applies to every item in that snapshot. The RSS link may
+redirect through Google News. Missing publisher or link fields remain null.
+The score uses the stored title, including any publisher suffix. The hash
+uses normalized text for deduplication. For a FinBERT comparison, use the
+exact stored title and the same capture time, publication window and decay
+as VADER. Repeated captures of a headline are observations of the same news.
+Older hash-only rows are excluded by the query and remain usable for VADER replay.
+
 ## Record and replay NIFTY depth
 
 Inspect the recorder from `~/athena-postgres/recorder` using `docker compose logs --tail 30 recorder`. Use a single recorder per database. Preparation starts two minutes before the approved opening time.
@@ -59,6 +96,37 @@ of the subscribed cache every 200 ms, up to ten retries during the first
 three seconds of the session and three retries thereafter. Retries end at
 the continuous close. Look for `index_retry` and `index_rejected` in recorder
 logs. The first accepted sample can still differ from the published open.
+
+### Investigating invalid index reads
+
+The recorder creates `index_anomalies` at startup. Alembic revision `0002`
+supports managed databases. Every failed validation is archived separately,
+including retries, optional probes and closing observations. Attempts start
+at 1. A row with `retried = true` prompted another read. Repeated event
+times are intentional. Only valid prices enter `index_samples`.
+
+The pinned Groww SDK exposes the NIFTY protobuf message in its feed cache.
+`raw_payload` stores those bytes and `response` stores the decoded index
+response. Missing messages or decoded-only clients have no raw bytes.
+Undecodable messages retain their bytes with reason `decode_error`.
+An omitted price and zero may serialize identically. Historical logs
+cannot restore missing payloads. Keep the archive private.
+
+Use the market database to inspect recent live reads in PostgreSQL.
+
+```sql
+SELECT observed_at AT TIME ZONE 'Asia/Kolkata' AS observed_ist,
+       event_at AT TIME ZONE 'Asia/Kolkata' AS event_ist,
+       source, attempt, retried, reason,
+       response #>> '{NSE,CASH,NIFTY,value}' AS price,
+       response, encode(raw_payload, 'hex') AS protobuf_hex
+FROM index_anomalies
+WHERE NOT simulated
+ORDER BY observed_at DESC
+LIMIT 20;
+```
+
+### Depth availability
 
 Fresh quotes with zero price and quantity on one side and positive values
 on the other are classified as `no_bid` or `no_ask`. Both remain unavailable

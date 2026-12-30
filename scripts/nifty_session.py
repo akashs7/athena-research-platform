@@ -33,12 +33,19 @@ def main():
         init_db()
         pending, received = {}, set()
 
+        def archive_retry(observed, spot):
+            # Commit before the next cache read, even if it recovers or the session ends.
+            with get_session() as session:
+                store_index(session, "groww", observed, spot, simulated=False, start=start,
+                            retried=True)
+
         def probe(observed, spot):
             with get_session() as session:
                 store_index(session, PROBE_SOURCE, observed, spot, simulated=False, start=start)
 
         for observed, spot, books in nifty_depth_stream(
                 GrowwClient(), start, end, args.retain, diagnostic=diagnostic, observe_until=stop,
+                on_retry=archive_retry,
                 index_probe=probe if os.getenv("INDEX_PROBE_DAY") == args.day else None):
             if Path("/heartbeat").is_dir():
                 Path("/heartbeat/pulse").touch()

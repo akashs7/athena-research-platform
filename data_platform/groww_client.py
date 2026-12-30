@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import random
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -320,35 +321,58 @@ class GrowwClient:
 WARMUP = timedelta(minutes=2)
 
 
-def _index_snapshot(feed):
-    spot = feed.get_index_value()
-    for key in ("NSE", "CASH", "NIFTY"):
-        spot = spot.get(key) if isinstance(spot, dict) else None
-    return spot
+def _index_snapshot(feed, attempt=1):
+    """Decode the same immutable NIFTY bytes we archive, never a second cache read."""
+    from research.quotes import IndexRead
+
+    if _GROWW_SDK_AVAILABLE and isinstance(feed, GrowwFeed):
+        from google.protobuf.message import DecodeError
+        from growwapi.groww.constants import FeedConstants
+        from growwapi.groww.proto.proto_parser import get_data_dict
+
+        # growwapi 1.5.0 exposes only decoded data through get_index_value().
+        topic = FeedConstants.get_live_index_topic("CASH", "NSE", "NIFTY")
+        station = getattr(feed, "_feed_station", None)
+        cached = station.get_feed(topic.get_topic()) if station else None
+        if cached is not None:
+            payload = cached.get_data()
+            raw = bytes(payload) if payload is not None else None
+            try:
+                spot = get_data_dict(raw, FeedConstants.LIVE_INDEX)
+            except DecodeError:
+                return IndexRead(None, raw, attempt, decode_error=True)
+            return IndexRead({"NSE": {"CASH": {"NIFTY": spot}}}, raw, attempt)
+    return IndexRead(feed.get_index_value(), attempt=attempt)
 
 
-def _read_index(feed, start, end, diagnostic):
+def _read_index(feed, start, end, diagnostic, on_retry=None):
     """Retry the subscribed cache, never resubscribe or accept a pre-open event."""
     from research.quotes import parse_index
 
     began = datetime.now(timezone.utc)
     attempts = 10 if began < start+timedelta(seconds=3) else 3
     for retry in range(attempts+1):
-        spot = _index_snapshot(feed)
+        spot = _index_snapshot(feed, retry+1)
         now = datetime.now(timezone.utc)
         event, _, reason = parse_index(spot, now, start)
-        if not reason or retry == attempts or now+timedelta(milliseconds=200) >= end:
+        if not reason:
             return spot
+        if retry == attempts or now+timedelta(milliseconds=200) >= end:
+            return replace(spot, invalid_at=now)
+        if on_retry:
+            on_retry(now, spot)
         if diagnostic:
             diagnostic("index_retry", reason=reason, attempt=retry+1,
                        observed_at=now.isoformat(), event_at=event.isoformat() if event else None)
-        time.sleep(.2)
+        delay = (now + timedelta(milliseconds=200) - datetime.now(timezone.utc)).total_seconds()
+        if delay > 0:
+            time.sleep(delay)
         if datetime.now(timezone.utc) >= end:
             return None
 
 
 def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, observe_until=None,
-                       index_probe=None):
+                       index_probe=None, on_retry=None):
     """Prepare the index early, then select strikes only from in-session ticks."""
     from research.quotes import parse_index
 
@@ -394,7 +418,7 @@ def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, obse
         stop = observe_until or end
         while start <= datetime.now(timezone.utc) < stop:
             cycle = datetime.now(timezone.utc)
-            spot = _read_index(feed, start, end, diagnostic) if cycle < end else _index_snapshot(feed)
+            spot = _read_index(feed, start, end, diagnostic, on_retry) if cycle < end else _index_snapshot(feed)
             wanted = set(retained)
             now = datetime.now(timezone.utc)
             if now >= end:

@@ -7,8 +7,8 @@ from sqlalchemy import select
 
 import pandas as pd
 from data_platform.features.pipeline import technical_vector
-from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
-from research.quotes import depth_quality, parse_index
+from data_platform.storage.models import IndexAnomaly, IndexSample, InstrumentVersion, QuoteSample
+from research.quotes import IndexRead, depth_quality, parse_index
 from research.signal_model import SignalModel
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -74,11 +74,29 @@ def quality(q, at, max_age=10):
     return depth_quality(q.bid, q.ask, q.bid_size, q.ask_size)
 
 
-def store_index(session, source, observed, spot, *, simulated, start=None, diagnostic=None):
+def _json_safe(value):
+    # PostgreSQL JSON cannot represent nonfinite floats. Preserve the original wire bytes.
+    if isinstance(value, float) and not isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+def store_index(session, source, observed, spot, *, simulated, start=None, diagnostic=None,
+                retried=False):
     if observed.tzinfo is None:
         raise ValueError("observed time requires timezone")
     event, price, reason = parse_index(spot, observed, start)
     if reason:
+        read = spot if isinstance(spot, IndexRead) else IndexRead({"NSE": {"CASH": {"NIFTY": spot}}})
+        observed = read.invalid_at or observed
+        session.add(IndexAnomaly(source=source, simulated=simulated, observed_at=utc(observed),
+                                 event_at=event, attempt=read.attempt, retried=retried,
+                                 reason=reason, response=_json_safe(read.response),
+                                 raw_payload=read.raw_payload))
         if diagnostic:
             diagnostic("index_rejected", reason=reason, observed_at=observed.isoformat(),
                        event_at=event.isoformat() if event else None,

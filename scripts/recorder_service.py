@@ -26,6 +26,7 @@ def run():
     configure()
     from sqlalchemy import text
     from data_platform.storage.db import engine
+    from data_platform.storage.models import IndexAnomaly
     from data_platform.groww_client import GrowwClient, IST, WARMUP
     from research.replay import session_bounds
     from research.quotes import recording_end
@@ -33,8 +34,10 @@ def run():
 
     if GrowwClient().mock_mode:
         raise RuntimeError("mock disabled")
+    # Standalone recorder images do not bundle Alembic. Prepare before market open.
+    IndexAnomaly.__table__.create(engine, checkfirst=True)
     with engine.connect() as conn:
-        for table in ("index_samples", "instrument_versions", "quote_samples"):
+        for table in ("index_samples", "index_anomalies", "instrument_versions", "quote_samples"):
             conn.execute(text(f"select id from {table} limit 0"))
         print("Connected to migrated market tables; mock mode disabled")
     calendar = json.loads(Path("config/sessions.json").read_text())

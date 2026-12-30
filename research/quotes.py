@@ -1,10 +1,28 @@
 """Validation shared by subscription selection and persistence."""
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 
 
 AUCTION_SOURCE = "groww_closing_index"
 PROBE_SOURCE = "groww_index_probe"
+
+
+@dataclass(frozen=True)
+class IndexRead:
+    """One SDK cache snapshot. Keep payloads out of diagnostic output."""
+    response: dict | None = field(repr=False)
+    raw_payload: bytes | None = field(default=None, repr=False)
+    attempt: int = 1
+    decode_error: bool = False
+    invalid_at: datetime | None = None
+
+    @property
+    def spot(self):
+        node = self.response
+        for key in ("NSE", "CASH", "NIFTY"):
+            node = node.get(key) if isinstance(node, dict) else None
+        return node
 
 
 def depth_quality(bid, ask, bid_size, ask_size):
@@ -36,6 +54,12 @@ def report_due(day, calendar, close):
 
 def parse_index(spot, observed, start=None):
     """Return event, price and rejection reason without exposing the raw feed."""
+    if isinstance(spot, IndexRead):
+        if spot.decode_error:
+            return None, None, "decode_error"
+        # A future tick must not become valid while waiting for option depth.
+        observed = spot.invalid_at or observed
+        spot = spot.spot
     if not spot:
         return None, None, "missing"
     try:

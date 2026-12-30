@@ -127,7 +127,7 @@ def test_live_path_rejects_gap_and_future_change(db):
 ])
 def test_index_rejection(db, offset, value, reason):
     from unittest.mock import Mock
-    from data_platform.storage.models import IndexSample
+    from data_platform.storage.models import IndexAnomaly, IndexSample
     now = START + timedelta(seconds=12)
     event = now + timedelta(seconds=offset)
     log = Mock()
@@ -136,6 +136,9 @@ def test_index_rejection(db, offset, value, reason):
     log.assert_called_once_with("index_rejected", reason=reason, observed_at=now.isoformat(),
                                 event_at=event.isoformat(), age_seconds=-offset)
     assert db.query(IndexSample).count() == 0
+    row = db.query(IndexAnomaly).one()
+    assert row.reason == reason and row.response["NSE"]["CASH"]["NIFTY"]["value"] == value
+    assert row.raw_payload is None and not row.retried
 
 
 @pytest.mark.parametrize("seconds,remaining,retries", [(0, 60, 10), (15, 60, 3), (15, .1, 0)])
@@ -147,7 +150,7 @@ def test_retries_are_bounded(monkeypatch, seconds, remaining, retries):
     monkeypatch.setattr(broker, "datetime", clock)
     monkeypatch.setattr(broker.time, "sleep", sleep)
     feed.get_index_value.return_value = {}
-    assert broker._read_index(feed, START, now+timedelta(seconds=remaining), None) is None
+    assert broker._read_index(feed, START, now+timedelta(seconds=remaining), None).spot is None
     assert feed.get_index_value.call_count == retries+1 and sleep.call_count == retries
 
 

@@ -14,10 +14,11 @@ look-ahead bias / silently mixing feature logic versions together.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import JSON, ForeignKey, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, DateTime, Float, Integer, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 class Base(DeclarativeBase):
@@ -206,3 +207,26 @@ class IndexSample(Base):
     price: Mapped[float]
     simulated: Mapped[bool]
     __table_args__ = (UniqueConstraint("source", "observed_at", "simulated"),)
+
+
+class ContextSnapshot(Base):
+    """Immutable external market and news context as seen at collection time."""
+    __tablename__ = "context_snapshots"
+    trading_day: Mapped[date] = mapped_column(primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
+class IndexAnomaly(Base):
+    """One row per invalid NIFTY read, including repeated reads of the same event."""
+    __tablename__ = "index_anomalies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    simulated: Mapped[bool]
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt: Mapped[int]
+    retried: Mapped[bool]
+    reason: Mapped[str] = mapped_column(String(32))
+    response: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    raw_payload: Mapped[bytes | None] = mapped_column(LargeBinary)

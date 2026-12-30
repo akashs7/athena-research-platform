@@ -172,13 +172,17 @@ def metrics(conn, broker):
                 unresolved=bool(broker.state["position"] or broker.state["unresolved"]))
 
 
-def compare(session, request, day, schedule):
+def compare(session, request, day, schedule, *, study_contexts=None):
     demo = request.dataset == "demo"
     start, end = session_bounds(day, schedule)
     requested = {k for v in request.variants for k in KEYS if v.factors.get(k)}
     if requested and demo:
         raise HTTPException(422, "External indicators require recorded NIFTY sessions.")
-    context = Context.load(day, start, end, request.reconstruct) if requested else None
+    if study_contexts is not None:
+        # Offline matched-model experiments only. Never supplied by the HTTP request.
+        context = study_contexts[request.variants[0].name]
+    else:
+        context = Context.load(day, start, end, request.reconstruct, session) if requested else None
     if context and not context.rows:
         raise HTTPException(422, f"No captured context on {day}. Choose historical reconstruction or remove external inputs.")
     rules = Rules(threshold=request.threshold, hold_minutes=request.hold,
@@ -218,7 +222,9 @@ def compare(session, request, day, schedule):
                 adjusted = None
                 if value is not None:
                     minute = timeline[-1]
-                    adjusted = rescore(signal, minute["inputs"].get("bias", 0), config.factors, minute.get("context"))
+                    external = (study_contexts[config.name].at(now) if study_contexts is not None
+                                else minute.get("context"))
+                    adjusted = rescore(signal, minute["inputs"].get("bias", 0), config.factors, external)
                 advance(variant, now, start, end, books, spot, adjusted, check, decide, "run", None)
             if explorer:
                 explorer.observe(now, decide, spot, value, books, check, signal, action, flat)
