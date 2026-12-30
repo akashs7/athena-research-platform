@@ -1,4 +1,4 @@
-"""Post-close audit. Market and forward data are read only; replay ledgers are in RAM."""
+"""Read-only session audits and independent external context collection."""
 import argparse
 import json
 import time
@@ -21,6 +21,7 @@ from paper.worker import database, observations, reports
 from research.replay import IST, UTC, session_bounds
 from research.quotes import report_due
 from research.context import capture
+from data_platform.storage.context_store import prepare
 
 
 def audit(market, ledger, day, calendar):
@@ -135,9 +136,9 @@ def update_report(market, ledger, day, calendar, now, folder):
           "matched minutes", report["minute_reference"]["matched"], flush=True)
 
 
-def capture_context(day, schedule):
+def capture_context(day, schedule, market):
     try:
-        capture(day, *session_bounds(day, schedule), Path("/reports"))
+        capture(day, *session_bounds(day, schedule), market)
     except Exception as exc:
         print("External context unavailable:", type(exc).__name__, flush=True)
 
@@ -156,14 +157,15 @@ def main():
         result["reconciliation"] = reconcile(market, args.day, calendar, datetime.now(UTC), result)
         print(json.dumps(result, indent=2))
         return
-    print("Monitoring intraday and post-close reconciliation; no forward writes")
+    imported = prepare(market, Path("/reports"))
+    print(f"Imported {imported} external snapshots. Monitoring reconciliation with no forward writes.")
     collector = ThreadPoolExecutor(max_workers=1)
     task = None
     while True:
         now = datetime.now(UTC)
         day = now.astimezone(IST).date().isoformat()
         if day in calendar and (task is None or task.done()):
-            task = collector.submit(capture_context, day, calendar)
+            task = collector.submit(capture_context, day, calendar, market)
         try:
             operations.update(market, ledger, calendar, now, Path("/reports"))
         except Exception as exc:

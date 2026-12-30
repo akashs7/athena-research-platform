@@ -1,0 +1,5 @@
+# Offline study only. Keep the worker, monitor and recorder images unchanged.
+-r requirements-test.txt
+torch==2.8.0
+transformers==4.57.3
+safetensors>=0.5

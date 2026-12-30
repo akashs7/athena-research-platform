@@ -1,37 +1,149 @@
 # Project Status
 
-**29 December 2026 | Strategy Studio deployed, paper worker paused.**
-[Two-session validation](STRATEGY_VALIDATION_2026-12-29.md) found no
-weighted entries at 0.60 across 650 scored minutes. Both lower-threshold
-portfolios with positive combined net depended on a single winning trade.
-One independent expiry-day trial had no executable exit. See the
-[capture audit](NIFTY_AUDIT_2026-12-29.md). Strategy settings are unchanged.
+## 30 December 2026 · REVIEW
 
-**28 December 2026 | Closed, paper worker paused, REVIEW.**
-First [closing report](https://athena.s7labs.dev/#reconciliation) published.
-NSE daily figures arrived on retry. The [intraday audit](NIFTY_AUDIT_2026-12-28.md)
-explains the close difference. Independent option verification remains open.
+**Paper entries remain paused.** The session ended flat with no fills or
+queued commands. The current Operations snapshot passed seven of eight
+checks. Independent feed verification is still outstanding. Live order
+execution is disabled.
 
-| Workstream | Verified | Still open |
-|---|---|---|
-| A: readiness | All 375 minutes sampled, 7,330/7,339 worker checks passed, gaps reviewed below | Closing-window capture, option verification and next-session startup checks |
-| B: intelligence | First real close report published and reconciled with the paused ledger | External notifications not configured |
-| C: research | Two identical real-session replays; all 4,801 post-fix observations matched | Confirm full-session parity without a mid-session rollout |
-| D: operations | Cloudflare Access and [GitHub deployment](https://github.com/akashs7/athena-research-platform/actions/runs/52294113548) verified for d2fe818 | Phone acceptance and recovery drills |
+[Deployment #9](https://github.com/akashs7/athena-research-platform/actions/runs/52579753188)
+succeeded. The server confirmed revision `8c507d4` with
+[external indicators](https://github.com/akashs7/athena-research-platform/pull/6)
+and [interactive signal charts](https://github.com/akashs7/athena-research-platform/pull/7).
+The review concerns the market data and readiness checks.
 
-**Before enabling entries:** review the next full session and compare a time-matched
-near-ATM call/put pair with broker depth. Passing feed checks does not start
-the worker. See the [task checklist](DELIVERY_PLAN.md).
+### Failed worker checks
 
-## Operations and Lab rollout checks
+Of 7,339 checks, 6,871 passed (93.62%). The remaining 468 occurred in
+two incidents. The worker stayed responsive throughout. Times are IST.
 
-The Operations tab and cross-session Lab metrics are deployed. The 28 December
-timeline showed 375 paused observations. The next release adds the
-[index-only closing window](OPERATIONS.md#closing-window) and moves the
-regular-session audit to 15:47 IST. Earlier times below describe historical
-deployments. Compare the next opening
-snapshot and closing summary with the worker and the reconciliation report.
-External notifications remain deferred.
+| Failed cycles | Count | Evidence |
+| --- | ---: | --- |
+| 09:15:01–09:15:04 | 2 | Two near-ATM pair failures and one cadence failure during warm-up. The first valid index sample arrived 0.405 seconds after open. |
+| 15:00:05–15:23:53 | 466 | All 466 failed cadence. In 463 cycles there was no fresh index, so uniqueness and near-ATM pairing also failed. |
+
+Individual checks overlap. The uniqueness test requires a nonempty list
+of timestamps. Its failure with an empty list does not establish duplicates.
+Near-ATM pairing requires an index price even if depth is available.
+
+- **Index gap.** Accepted prices stopped at 14:59:59.414 and resumed at
+  15:23:53.580, a gap of 1,434.167 seconds. The recorder logged 1,431 retries
+  and 477 final rejections for nonpositive prices. The rejected events had
+  timestamps within 2.86 seconds of receipt. The logs establish the rejection
+  reason, but cannot distinguish the upstream feed from SDK handling.
+- **Depth continued.** All 11,448 rows across 477 batches in that gap had
+  fresh timestamps, positive sizes and positive uncrossed quotes. The full
+  session had 139,508 depth rows and no missing depth minutes. All 24 missing
+  first reads resolved. This does not independently verify quote accuracy.
+- **Replay.** Both audit runs agreed with zero worker mismatches and 296
+  eligible minutes. A reproducible gap is still a gap. Exclude this session
+  from complete-day performance comparisons and preserve the raw samples.
+- **References.** All 7,023 accepted index ticks were within their respective
+  reference ranges. All 352 matched minutes passed the 5 bp limit. Yahoo had
+  all 375 minutes, but with 23 missing local minutes only 93.87% could be
+  compared, below the 95% requirement. The 17:18 report recorded a closing
+  candidate of 25,078.65 at 15:41:11. NSE still returned HTTP 404 on a
+  separate check around 17:37. The official close remains unverified.
+- **Pre-open heartbeat.** At 09:14:39 the recorder pulse was 98 seconds old
+  against a 30-second limit. Startup logs show preparation began at 09:13:02
+  and sampling began on time. The recorder waits for open without updating
+  the pulse. The latest snapshot showed a two-second-old pulse.
+- **External context.** 34 of 37 snapshots had all sources. News sentiment
+  was unavailable at 12:05, 12:16 and 13:39. These are separate from
+  Groww readiness checks.
+
+### Index investigation · 30 December
+
+The NIFTY cache kept updating during the gap. The first failed read at
+15:00:02.409 carried a 15:00:02.323 event. The last rejection at 15:23:51.183
+carried a 15:23:50.121 event. Across the 477 failed cycles, all 1,908 reads
+returned nonpositive prices with 1,792 distinct event timestamps and no
+backward steps. In 474 cycles the timestamp advanced during the three
+200 ms retries. A single frozen cache entry cannot explain the outage.
+The existing subscription recovered without a restart. Three later
+nonpositive reads at 15:27:05, 15:27:41 and 15:29:41 cleared on retry.
+
+The separate 15:30–15:45 closing observation window had 242 nonpositive
+rejections, including 35 with epoch-zero timestamps. None of the 1,908
+failed regular-session reads had an epoch-zero timestamp. Keep these
+windows separate when measuring coverage.
+
+**Decoder test.** Locally and inside the deployed recorder, synthetic
+`stocksLiveIndices` messages passed through Groww 1.5.0's `get_data_dict`
+with protobuf 5.29.6 and then through `research.quotes.parse_index`.
+With a fresh timestamp, omitting the price and assigning zero produced
+identical serialized bytes and decoded as `0.0`. A negative price also
+triggered `nonpositive`. Both positive controls passed unchanged. The logs
+retain only the rejection reason. We cannot identify which case occurred
+on Dec 30 or attribute the fault to Groww's publisher or the SDK.
+
+**Pending deployment.** The recorder now archives invalid reads and retries
+in [index_anomalies](OPERATIONS.md#investigating-invalid-index-reads) with
+the decoded response and available protobuf bytes. Verify the first live
+rows after rollout. Dec 30 payloads cannot be recovered from reason codes.
+
+### Next checks
+
+1. On the next session, distinguish decoded zero from negative prices and
+   log event time, receipt time and recovery. Compare with an independent
+   time-matched NIFTY quote around 15:00. If available, compare a second
+   subscription before testing index-only resubscription. Keep depth running,
+   reject invalid prices and leave gaps intact. Decoded zero alone cannot
+   distinguish an omitted field from an explicit zero.
+2. Check the next NSE publication retry and compare the closing candidate.
+   Verify a time-matched near-ATM call and put against independent broker
+   prices and sizes before marking the feed verified.
+3. Distinguish recorder warm-up from a lost heartbeat. Verify news refresh
+   diagnostics after rollout. Telegram and broader operational enhancements
+   remain deferred.
+
+### News sentiment investigation · 30 December
+
+The validator recorded exceptions at 12:05:03, 12:16:04 and 13:39:30 IST.
+It recorded no exception details. Each surrounding successful snapshot had
+26 eligible headlines. The old Lab lookup immediately dropped sentiment on
+any refresh failure, even if the previous snapshot was still within 20 minutes.
+
+Local replay of the 37 saved snapshots on the Lab's 375-minute clock raised
+availability from 344 (91.73%) to 364 (97.07%). The remaining 11 missing
+minutes, 12:16–12:26 inclusive, exceeded the freshness limit. This measures
+input coverage only. No additional fetches were assumed and the source
+reports were unchanged.
+
+Pending deployment, the Lab marks reused news and preserves the original
+observation time. A successful empty response ends reuse. The validator
+records news status, exception class and available HTTP status in the
+PostgreSQL snapshot. A transient failure gets one early retry after two minutes,
+then the normal ten-minute schedule resumes. Check the next failure for
+`news_error`, `news_http_status` and `news_retry_due`.
+
+**Context storage.** All 37 Dec 30 snapshots were imported into PostgreSQL
+and matched the saved report. The 1,324 headline observations include
+repeats and lack original text. After deployment, new captures will retain
+the [headline and its individual VADER score](OPERATIONS.md#news-and-market-context)
+for matched comparisons with FinBERT. Neither model has been promoted to
+the forward worker.
+
+**Offline sentiment study.** The [paired replay](SENTIMENT_STUDY.md) ran
+with real FinBERT weights on synthetic fixtures. The 37 archived snapshots
+have zero original titles. Directional accuracy and option performance on
+captured news remain unmeasured. The installed VADER lexicon assigns a
+positive weight to the word “nifty”. Keep the recorded scores intact.
+
+### Research baseline · 28–29 December
+
+The [two-session comparison](STRATEGY_VALIDATION_2026-12-29.md) found zero
+weighted entries at 0.60 in 650 scored minutes. The
+[external-input experiment](EXTERNAL_INDICATORS_2026-12-29.md) used
+reconstructed data. One winning call dominated the 0.10 result. Keep the
+baseline unchanged and collect more sessions. See the
+[December 28](NIFTY_AUDIT_2026-12-28.md) and
+[December 29](NIFTY_AUDIT_2026-12-29.md) audits for earlier capture evidence.
+The December 29 closing observation matched NSE exactly and replay had
+zero worker differences. See the [delivery plan](DELIVERY_PLAN.md).
+
+## Historical deployment notes
 
 ## Recorder, validator and dashboard deployed — 28 December 2026
 

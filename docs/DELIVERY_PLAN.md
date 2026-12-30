@@ -2,36 +2,28 @@
 
 **First release:** run a NIFTY intraday long-option paper bot on the home server with ₹1,00,000 virtual cash. From a phone or laptop, see why it traded or waited, inspect net results, and stop it safely. Closing the browser must not stop the worker. The paper deployment must have no broker order path.
 
-**28 December 2026** — The [first real session](STATUS.md) has been
-recorded and audited. The paper worker remained paused. Feed verification,
-full-session replay agreement, phone acceptance and recovery drills remain
-open. The manual [deployment workflow](DEPLOY.md) deployed revision 043799f.
-Forward strategy evaluation has yet to begin and live execution is disabled.
+## Current priorities · 30 December 2026
 
-**Replay and validation (26 December)**
+[Deployment #9](https://github.com/akashs7/athena-research-platform/actions/runs/52579753188)
+is running on the home server. Paper entries remain paused. See the
+[session review](STATUS.md) for the failed checks and their timing.
 
-- [x] Share point-in-time inputs, paired liquidity, cadence and pending-order checks between worker and replay.
-- [x] Capture the worker clock while paused and deploy the automatic two-run post-close audit.
-- [ ] Review the first real [validation report](STATUS.md), including missed cycles, quote units and any differences, before enabling paper entries.
+### Capture and validation
 
-**Research Lab (Phase C)**
+- [x] Compare recorded worker observations with deterministic replay. December 29 and 30 had zero differences.
+- [x] Verify a separate post-close observation against NSE on December 29.
+- [x] Investigate the December 30 failures and distinguish index availability from missing option depth.
+- [ ] Identify why nonpositive index values persisted after 15:00 and verify recovery on a later session.
+- [ ] Confirm the December 30 NSE daily reference when published. Preserve missing intraday samples.
+- [ ] Verify a simultaneous call and put independently and review the pre-open heartbeat before enabling entries.
 
-- [x] Build a historical backtesting view with explicit dataset provenance.
-- [x] Compare versioned strategies on the same eligible observations.
-- [x] Add configurable research parameters isolated from the forward account.
-- [ ] Inspect first real recording against the post-close audit. Account for nominal vs observed clock differences.
+### Research Lab and dashboard
 
-### Planned dashboard improvements
-
-- [ ] **Athena favicon.** Use the Athena logo as the browser tab icon. Verify it stays recognisable at 16 and 32 pixels on light and dark backgrounds.
-- [ ] **Signal guide.** Add a Signals tab with short explanations available on hover, keyboard focus or tap beside each indicator. Explain what it measures, its lookback, the observed value, its weight and how it pushed the score up or down. Show how the combined score compares with the strategy threshold. Distinguish missing inputs from neutral readings.
-- [ ] **Strategy explanation.** Let users select a timestamp and strategy in the decision log or Research Lab. Answer these questions using only the information available at that time.
-  1. **What did the signal show?** Give the direction, score, threshold and strongest supporting or opposing indicators.
-  2. **What did the market show?** Show the recent NIFTY move, option spread, available depth and data freshness. Flag missing evidence.
-  3. **What did the strategy infer and why?** Explain how the strategy interpreted agreement or conflict between those observations and which rules determined the decision.
-  4. **What happened?** Show the paper order and any fill with contract, quantity, price and time, or the specific reason for waiting, blocking or cancelling. Label replay and hypothetical trials separately from forward paper decisions.
-
-Show subsequent market moves and after-cost results separately from the original rationale. Verify the explanation against a filled order, a neutral signal and a blocked entry with missing depth.
+- [x] Deploy the Athena favicon, Signals guide, decision timeline, score charts and feed overview.
+- [x] Compare isolated weighted and EMA accounts, explore thresholds, remove indicators and save experiments.
+- [x] Evaluate US VIX, S&P 500 and headline sentiment separately and together on two reconstructed sessions.
+- [ ] Evaluate captured external inputs on new complete sessions and quantify missing coverage before changing weights.
+- [ ] Keep phone acceptance and recovery drills open. Broader operations work and Telegram remain on hold.
 
 ## Milestone sequence
 
@@ -60,7 +52,7 @@ Show subsequent market moves and after-cost results separately from the original
 ## M2 — Build the replay dataset
 
 - [x] 2.1 Add database migrations for instrument versions and quote snapshots. Store source, event time, observed time and simulation flag. Make repeated ingestion idempotent.
-- [ ] 2.2 Start a read-only recorder on the home server. Capture eligible strikes and keep tracking open contracts even when the nearest strike changes.
+- [x] 2.2 Start a read-only recorder on the home server. Capture eligible strikes and keep tracking open contracts even when the nearest strike changes.
 - [x] 2.3 Apply the exchange calendar in Asia/Kolkata; store UTC. Flag stale, crossed, missing and invalid quotes. Report usable coverage by session.
 - [x] 2.4 Add an as-of cutoff to feature and model loading. Use only inputs available by decision time and weights fitted on matured labels. Keep incomplete end-of-day labels out of training.
 

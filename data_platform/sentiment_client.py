@@ -229,7 +229,11 @@ class NewsSentimentClient:
             published_raw = (item.findtext("pubDate") or "").strip()
             if not title or not published_raw:
                 continue
-            published_at = parsedate_to_datetime(published_raw)
+            try:
+                published_at = parsedate_to_datetime(published_raw)
+            except (TypeError, ValueError, OverflowError):
+                # One malformed item must not discard the other headlines.
+                continue
             if published_at.tzinfo is None:
                 published_at = published_at.replace(tzinfo=timezone.utc)
             published_at = published_at.astimezone(timezone.utc)
@@ -240,6 +244,7 @@ class NewsSentimentClient:
                 {
                     "title": title,
                     "link": link,
+                    "publisher": (item.findtext("source") or "").strip() or None,
                     "published_at": published_at.isoformat(),
                     "score": self._analyzer.polarity_scores(title)["compound"],
                 }

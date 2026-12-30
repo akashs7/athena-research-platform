@@ -4,15 +4,18 @@ import math
 import re
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
-from pathlib import Path
+from importlib.metadata import version
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
+
+from data_platform.storage.context_store import latest, load_day, save
 
 UTC = timezone.utc
 NY = ZoneInfo("America/New_York")
 TICKERS = {"us_vix": "VIX", "sp500_change_pct": "GSPC"}
 KEYS = (*TICKERS, "news_sentiment")
-REPORTS = Path("/reports")
+NEWS_TTL = timedelta(minutes=20)
 
 
 def previous_close(ticker, start):
@@ -52,7 +55,9 @@ def headlines(start, until, historical):
         if not re.search(r"\bnifty\b", title) or title in seen or published > until:
             continue
         seen.add(title)
-        yield dict(id=sha256(title.encode()).hexdigest(), published=item["published_at"], score=item["score"])
+        yield dict(id=sha256(title.encode()).hexdigest(), published=item["published_at"],
+                   title=item["title"], publisher=item["publisher"], url=item["link"] or None,
+                   score=item["score"])
 
 
 def collect(start, until, historical=False, previous=None):
@@ -70,25 +75,41 @@ def collect(start, until, historical=False, previous=None):
             snapshot["errors"].append(key)
     try:
         snapshot["news"] = list(headlines(start, until, historical))
-    except Exception:
+        snapshot["news_source"] = "google_news_rss"
+        snapshot["news_model"] = {"name": "vaderSentiment", "version": version("vaderSentiment"),
+                                  "metric": "compound"}
+        snapshot["news_status"] = "ok" if snapshot["news"] else "empty"
+    except Exception as exc:
+        # Keep diagnostics in the report without URLs, response bodies or titles.
         snapshot["errors"].append("news_sentiment")
+        cause = exc.reason if isinstance(exc, URLError) and isinstance(exc.reason, Exception) else exc
+        snapshot["news_status"] = "error"
+        snapshot["news_error"] = type(cause).__name__
+        if isinstance(exc, HTTPError):
+            snapshot["news_http_status"] = exc.code
+        transient = (exc.code in (408, 500, 502, 503, 504) and not (exc.headers or {}).get("Retry-After")
+                     if isinstance(exc, HTTPError) else isinstance(exc, (URLError, TimeoutError, ConnectionError)))
+        if transient and not historical and not (previous or {}).get("news_retry_due"):
+            snapshot["news_retry_due"] = True
     snapshot["observed"] = datetime.now(UTC).isoformat()
     return snapshot
 
 
-def capture(day, start, end, folder):
+def capture(day, start, end, market):
     """Run in the validation service, outside the recorder and order loop."""
     now = datetime.now(UTC)
     if not start-timedelta(minutes=10) <= now < end:
         return
-    path = folder/f"{day}.context.json"
-    rows = json.loads(path.read_text()) if path.exists() else []
-    if rows and now-datetime.fromisoformat(rows[-1]["observed"]) < timedelta(minutes=10):
-        return
-    rows.append(collect(start, now, previous=rows[-1] if rows else None))
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(rows, allow_nan=False))
-    tmp.replace(path)
+    with market.connect() as conn:
+        previous = latest(conn, day)
+    if previous:
+        # One early retry for a transient failure, then resume normal polling.
+        interval = 2 if previous.get("news_retry_due") else 10
+        if now-datetime.fromisoformat(previous["observed"]) < timedelta(minutes=interval):
+            return
+    snapshot = collect(start, now, previous=previous)
+    with market.begin() as conn:
+        save(conn, day, snapshot)
 
 
 class Context:
@@ -97,11 +118,10 @@ class Context:
         self.historical = historical
 
     @classmethod
-    def load(cls, day, start, end, historical):
+    def load(cls, day, start, end, historical, session):
         if historical:
             return cls([collect(start, end, historical=True)], True)
-        path = REPORTS/f"{day}.context.json"
-        return cls(json.loads(path.read_text()) if path.exists() else [])
+        return cls(load_day(session, day))
 
     def at(self, now):
         row = next((r for r in reversed(self.rows) if self.historical or
@@ -115,8 +135,17 @@ class Context:
             pct = data["change_pct"]
             scaled = math.tanh(-pct/10 if key == "us_vix" else pct)
             values[key] = dict(**data, scaled=scaled, observed=row["observed"])
-        if not self.historical and now-datetime.fromisoformat(row["observed"]) > timedelta(minutes=20):
-            return values
+        reused = False
+        if not self.historical:
+            # A failed request says nothing about the previous news. A successful
+            # empty response does, so never search past one or reset the clock.
+            if "news_sentiment" in row.get("errors", ()):
+                reused = True
+                row = next((r for r in reversed(self.rows)
+                            if datetime.fromisoformat(r["observed"]) <= now
+                            and "news_sentiment" not in r.get("errors", ())), None)
+            if not row or now-datetime.fromisoformat(row["observed"]) > NEWS_TTL:
+                return values
         weight = total = count = 0
         for item in row["news"]:
             age = (now-datetime.fromisoformat(item["published"])).total_seconds()
@@ -126,5 +155,6 @@ class Context:
                 weight += w
                 count += 1
         if weight:
-            values["news_sentiment"] = dict(scaled=total/weight, count=count, observed=row["observed"])
+            values["news_sentiment"] = dict(scaled=total/weight, count=count, observed=row["observed"],
+                                            reused=reused)
         return values

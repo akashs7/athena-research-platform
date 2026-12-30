@@ -356,7 +356,7 @@ function showMinute(i){
  }
  for(const k of requested){
   const x=m.context?.[k];
-  const raw=!x?'Unavailable':k==='news_sentiment'?x.count+' headlines':x.day+' · '+fmt(x.close)+' ('+fmt(x.change_pct)+'%)';
+  const raw=!x?'Unavailable':k==='news_sentiment'?x.count+' headlines'+(x.reused?' · prior snapshot after refresh failure':''):x.day+' · '+fmt(x.close)+' ('+fmt(x.change_pct)+'%)';
   addRow('breakdown',['',raw,precise(x?.scaled),precise(1/12),factors[k],x&&score!=null?precise(x.scaled*factors[k]/12):'—']);
   el('breakdown').lastChild.cells[0].append(indicatorHint(k));
  }

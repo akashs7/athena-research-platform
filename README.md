@@ -4,22 +4,24 @@ Athena records NIFTY index prices and option order books, replays market session
 
 [Project status](docs/STATUS.md) · [Deployment guide](docs/DEPLOY.md) · [Private monitor](https://athena.s7labs.dev/) · [Research Lab](https://athena.s7labs.dev/#lab) · [Closing reports](https://athena.s7labs.dev/#reconciliation)
 
-## Current status · 28 December 2026
+## Current status · 30 December 2026
 
-**Operational validation is in progress.** The first real session closed with a **REVIEW** report. The paper worker stayed paused throughout the session, with no fills or open positions. The recorder is on standby for 29 December. Strategy profitability remains unmeasured.
+**Paper worker paused · Feed under review.** [Deployment #9](https://github.com/akashs7/athena-research-platform/actions/runs/52579753188)
+succeeded. The home server runs revision `8c507d4`, including the
+[Signals tab](https://athena.s7labs.dev/#signals), interactive charts and
+optional US market and news indicators.
 
-| Component | Verified on the home server | Still to check |
-| --- | --- | --- |
-| Groww recorder | 7,284 index observations and 98,090 depth rows across 375 market minutes | Measure the new pre-open startup on an uninterrupted session |
-| Feed readiness | 7,330 of 7,339 checks passed | Compare a time-matched near-ATM call and put with broker prices and quantities |
-| Reconciliation | All 375 minute closes were within 5 bp and all 7,284 index ticks were inside the reference minute ranges. The [NSE audit](docs/NIFTY_AUDIT_2026-12-28.md) explains the 37.55-point difference | Verify whether Groww publishes a fresh post-auction index value |
-| Replay | Two identical runs. All 4,801 observations after the visibility update matched the worker | Confirm agreement across a full session. The earlier portion had 36 differences |
-| Private dashboard | Market depth, portfolio, controls, Research Lab and daily reports available behind Cloudflare Access | Phone acceptance and recovery drills |
-| Deployment | [GitHub Actions deployed d2fe818](https://github.com/akashs7/athena-research-platform/actions/runs/52294113548) with Operations reports | Validate closing capture after the next release |
+- **Capture:** 6,871 of 7,339 checks passed. Nonpositive index readings
+  left a 23-minute 54-second gap. Option depth continued throughout.
+- **Reconciliation:** Replay matched the worker. All 352 comparable minutes
+  passed the price tolerance, but coverage fell below 95%. The official
+  close was pending at the last check.
+- **Research:** Three sessions have been recorded. The first two are
+  development samples. Keep December 30 separate from full-session
+  comparisons. Profitability remains unproven.
 
-The first recording began 18.543 seconds after open. All 14 missing depth rows occurred on the first read of a newly subscribed contract. Every contract had a populated book on the next poll. A separate 6.191-second gap affected the index while option sampling continued. The original rejected index input was unavailable for diagnosis.
-
-After the close, the recorder was updated to prepare two minutes before the scheduled open, reject pre-open events and log rejection reasons. Reconciliation now separates first-quote waits from later data gaps. The six-second cadence limit remains in force. See the [session investigation](docs/STATUS.md) for timestamps and evidence.
+See the [failed-check investigation](docs/STATUS.md) and
+[external-indicator comparison](docs/EXTERNAL_INDICATORS_2026-12-29.md).
 
 ## How the deployed system works
 
@@ -57,7 +59,7 @@ update requires review. No official price is substituted into historical fills.
 
 ## Operations and session analytics
 
-After deploying this release, open **Operations** in the private monitor.
+Open **Operations** in the private monitor.
 The validator samples Linux CPU, memory, load, report disk space, database
 access and service heartbeats about once a minute. The page also shows the
 last release verified by the rollout script. Stale snapshots are flagged.
@@ -112,9 +114,14 @@ export includes individual observations and trial amounts in paise.
 **Optional external indicators.** In Parameter Playground, select a recorded
 session and use **Compare external indicators** to add US VIX changes,
 S&P 500 returns and NIFTY news sentiment. Captured mode uses snapshots
-available at each decision time. Historical reconstruction uses dated
+available at each decision time. See [PostgreSQL news snapshots](docs/OPERATIONS.md#news-and-market-context)
+for the storage format and a query for individual headlines. Historical reconstruction uses dated
 archives and is for exploratory comparisons only. See the
 [two-session comparison and scoring assumptions](docs/EXTERNAL_INDICATORS_2026-12-29.md).
+
+The [offline sentiment study](docs/SENTIMENT_STUDY.md) compares stored VADER
+scores with FinBERT on the same captured titles, then measures 60- and
+120-minute NIFTY direction and simulated option performance.
 
 1. Choose a completed recording in **Research Lab**. Open **Parameter Playground**
    and add up to six weighted alternatives. The threshold, holding period and

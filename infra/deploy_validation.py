@@ -7,7 +7,9 @@ import tarfile
 root = Path(__file__).resolve().parents[1]
 payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
-    for path in [*sorted((root/"paper").glob("*.py")), root/"research/replay.py", root/"research/quotes.py"]:
+    for path in [*sorted((root/"paper").glob("*.py")), root/"research/replay.py", root/"research/quotes.py",
+                 root/"research/context.py", root/"data_platform/storage/context_store.py",
+                 root/"data_platform/storage/models.py", root/"data_platform/sentiment_client.py"]:
         archive.add(path, "src/"+path.relative_to(root).as_posix())
     archive.add(root/"infra/worker.yaml", "compose.yaml")
 
@@ -42,6 +44,8 @@ trap rollback ERR
 echo '[3/4] Installing shared decision logic and automatic audit'
 cp "$stage"/src/paper/*.py src/paper/
 cp "$stage"/src/research/*.py src/research/
+cp "$stage"/src/data_platform/storage/*.py src/data_platform/storage/
+cp "$stage"/src/data_platform/sentiment_client.py src/data_platform/
 cp "$stage"/compose.yaml compose.yaml
 docker compose up -d --force-recreate --wait --wait-timeout 100
 echo '[4/4] Checking pause, observation table and validation process'
