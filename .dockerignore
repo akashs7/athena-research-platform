@@ -1,0 +1,15 @@
+**/.env
+**/.env.*
+**/private
+**/GROWW_API_KEY
+**/GROWW_TOTP_SECRET
+**/credentials.json
+**/*.secret
+**/*.key
+.git
+.venv
+venv
+data
+**/__pycache__
+.pytest_cache
+**/*.db

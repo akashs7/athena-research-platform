@@ -1,25 +1,15 @@
-"""Deploy only recorder source and two explicit secrets over one SSH connection."""
+"""Deploy recorder source using the existing private files on home-server."""
 import io
 from pathlib import Path
 import subprocess
-import sys
 from threading import Thread
 import tarfile
-from dotenv import dotenv_values
 
 root = Path(__file__).resolve().parents[1]
-values = {} if "--reuse-secrets" in sys.argv else dotenv_values(root / ".env", interpolate=False)
 payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
-    for name in (() if "--reuse-secrets" in sys.argv else ("GROWW_API_KEY", "GROWW_TOTP_SECRET")):
-        value = (values.get(name) or "").strip().encode()
-        if not value:
-            raise SystemExit("Missing " + name)
-        info = tarfile.TarInfo("private/" + name)
-        info.size = len(value)
-        info.mode = 0o600
-        archive.addfile(info, io.BytesIO(value))
     for pattern in ("config/settings.py", "config/sessions.json", "data_platform/groww_client.py",
+                    "data_platform/indmoney.py", "scripts/indmoney_service.py",
                     "data_platform/features/*.py", "data_platform/storage/*.py",
                     "research/*.py", "paper/*.py", "scripts/nifty_session.py", "scripts/recorder_service.py"):
         for p in root.glob(pattern):
@@ -32,14 +22,15 @@ set -eu
 umask 077
 cd "$HOME/athena-postgres"
 test -s app.secret
-mkdir -p recorder/private
+test -s recorder/private/GROWW_API_KEY && test -s recorder/private/GROWW_TOTP_SECRET || {
+    echo 'Provision Groww credentials with infra/setup-broker.ps1 first.'
+    exit 1
+}
 cd recorder
 tar -xzf -
-chmod 700 private
-chmod 600 private/GROWW*
 chmod -R a+rX src
 printf 'REC_UID=%s\nREC_GID=%s\n' "$(id -u)" "$(id -g)" > .env
-echo '[1/4] Private files installed. Building the recorder.'
+echo '[1/4] Using server credentials. Building the recorder.'
 docker compose --progress plain build recorder
 echo '[2/4] Verifying PostgreSQL, Groww login and instrument metadata'
 timeout 180 docker compose run -T --rm recorder --check

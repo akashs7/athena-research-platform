@@ -1,0 +1,118 @@
+"""Independent NIFTY sampling process. No Groww credentials or trading access required."""
+import json
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy import create_engine, insert, select
+from sqlalchemy.engine import URL
+
+from data_platform.indmoney import Client, LoginRejected, normalize
+from data_platform.storage.models import BrokerSnapshot, InstrumentVersion, QuoteSample
+from research.quotes import contract_key
+from research.replay import IST, UTC, session_bounds
+
+CREDENTIALS = Path("/run/indmoney/credentials.json")
+INTERVAL = 3
+
+
+def extend_selection(front, selected, price):
+    if price:
+        strikes = sorted({v["strike"] for v in front.values()}, key=lambda s: (abs(s-price), s))
+        selected.update({key: item["code"] for key, item in front.items()
+                         if item["strike"] in strikes[:3]})
+
+
+def include_recorded(engine, master, selected, since, until):
+    # Recover retained strikes after restarts. Only read contract terms, never Groww prices.
+    c = InstrumentVersion
+    query = select(c.expiry, c.strike, c.side, c.lot).join(
+        QuoteSample, QuoteSample.instrument_id == c.id).where(c.source == "groww",
+        QuoteSample.simulated.is_(False), QuoteSample.observed_at >= since,
+        QuoteSample.observed_at < until).distinct()
+    with engine.connect() as conn:
+        for terms in conn.execute(query):
+            key = contract_key(*terms)
+            if key in master:
+                selected[key] = master[key]["code"]
+
+
+def capture(engine, client, day, start, end):
+    master = client.master()
+    expiry = min(v["expiry"] for v in master.values() if v["expiry"] >= day)
+    front = {k: v for k, v in master.items() if v["expiry"] == expiry}
+    selected = {}
+    print("INDmoney ready", day, expiry, len(front), "contracts")
+    if datetime.now(UTC) < start:
+        # Seed the subscription only. Pre-open prices never enter the archive.
+        extend_selection(front, selected, normalize(client.quotes([]), {})["spot"])
+        time.sleep(max(0, (start - datetime.now(UTC)).total_seconds()))
+    delay = INTERVAL
+    refresh = since = start
+    while datetime.now(UTC) < end:
+        cycle = time.monotonic()
+        now = datetime.now(UTC)
+        if now >= refresh:
+            try:
+                include_recorded(engine, master, selected, since, now)
+                since = max(start, now - timedelta(seconds=10))
+            except Exception as exc:
+                print("Contract refresh failed", type(exc).__name__)
+            refresh = now + timedelta(seconds=30)
+        requested = datetime.now(UTC)
+        if requested >= end:
+            return
+        try:
+            payload = client.quotes(selected.values())
+            received = datetime.now(UTC)
+            if received >= end:
+                return
+            snapshot = normalize(payload, dict(selected))
+            with engine.begin() as conn:
+                conn.execute(insert(BrokerSnapshot).values(source="indmoney",
+                    requested_at=requested, observed_at=received, snapshot=snapshot,
+                    response=payload))
+            extend_selection(front, selected, snapshot["spot"])
+            delay = INTERVAL
+        except LoginRejected:
+            raise
+        except Exception as exc:
+            delay = min(delay * 2, 60)
+            print("INDmoney sample failed", type(exc).__name__, "retry seconds", delay)
+        time.sleep(max(0, delay - (time.monotonic() - cycle)))
+
+
+def run():
+    engine = create_engine(URL.create("postgresql+psycopg2", username="athena",
+        password=Path("/run/db-password").read_text().strip(), host="db",
+        database="athena_market"), hide_parameters=True, pool_pre_ping=True,
+        connect_args={"connect_timeout": 5, "options": "-c statement_timeout=10000"})
+    calendar = json.loads(Path("config/sessions.json").read_text())
+    client = Client()
+    blocked = None
+    while True:
+        try:
+            now = datetime.now(UTC)
+            day = now.astimezone(IST).date().isoformat()
+            if day in calendar:
+                start, end = session_bounds(day, calendar)
+                if start - timedelta(minutes=2) <= now < end:
+                    version = CREDENTIALS.stat().st_mtime_ns
+                    if version != blocked:
+                        BrokerSnapshot.__table__.create(engine, checkfirst=True)
+                        try:
+                            client.login(json.loads(CREDENTIALS.read_bytes()), datetime.now(UTC))
+                            capture(engine, client, day, start, end)
+                        except LoginRejected:
+                            blocked = version
+                            client = Client()
+                            print("INDmoney authorization rejected. Check credentials before restarting.")
+                        continue
+            time.sleep(5)
+        except Exception as exc:
+            print("INDmoney unavailable", type(exc).__name__)
+            time.sleep(65)
+
+
+if __name__ == "__main__":
+    run()

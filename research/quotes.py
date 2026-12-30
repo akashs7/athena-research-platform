@@ -1,11 +1,18 @@
 """Validation shared by subscription selection and persistence."""
 from dataclasses import dataclass, field
+from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 
 
 AUCTION_SOURCE = "groww_closing_index"
 PROBE_SOURCE = "groww_index_probe"
+
+
+def contract_key(expiry, strike, side, lot):
+    """NSE NIFTY index options only. Tokens and symbol formats are broker-specific."""
+    price = format(Decimal(str(strike)).normalize(), "f")
+    return f"{expiry}/{price}/{side}/{lot}"
 
 
 @dataclass(frozen=True)

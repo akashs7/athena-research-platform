@@ -34,6 +34,97 @@ and athena_paper under ~/athena-postgres/backups and expires dumps after
 Keep role credentials separately; database dumps do not recreate roles.
 The deployment checks restoration in temporary databases, never over originals.
 
+## Broker credentials
+
+Use a private PowerShell terminal at the repository root with the project
+virtual environment installed and SSH access to the trusted `home-server` host.
+Keep broker values out of GitHub, command arguments and local `.env` files.
+Local development defaults to mock data. The recorder loads the production
+Groww values from mounted files when it starts.
+
+For existing credentials, check the destination first. These commands check
+paths, ownership and permissions without logging in to either broker.
+
+```powershell
+.\infra\setup-broker.ps1 -Broker Groww -Update -Check
+.\infra\setup-broker.ps1 -Broker INDmoney -Update -Check
+```
+
+To change credentials, run only the command for the relevant broker without
+`-Check`. Omit `-Update` for a first installation. If PowerShell scripts are
+disabled, use `.\.venv\Scripts\python.exe -I infra\setup_broker.py groww --update`
+or substitute `indmoney`. Add `--check` for the read-only check.
+
+Enter the Groww API key or INDmoney client ID and the reusable Base32 TOTP
+setup key at the hidden prompts. INDmoney requires an MPIN on first setup
+and preserves it on update. Type `SAVE` to send the values over SSH stdin.
+Press Enter to cancel. Successful storage does not verify broker login.
+
+Under `~/athena-postgres/`, Groww uses `recorder/private/GROWW_API_KEY`
+and `recorder/private/GROWW_TOTP_SECRET`. INDmoney uses
+`indmoney/private/credentials.json`. Private directories use mode 0700 and
+files use 0600. They are unencrypted on disk and accessible to administrators.
+Deployments reuse these files. Credential changes require no image rebuild.
+
+Rotate Groww only outside capture hours. While the recorder is on standby,
+check the new login and instrument metadata on the server before restarting.
+
+```sh
+cd ~/athena-postgres/recorder
+docker compose run --rm --no-deps -T recorder --check && docker compose restart recorder
+```
+
+## INDmoney recording
+
+Provision INDmoney first using [broker credentials](#broker-credentials). The
+recorder Compose project needs the existing `../indmoney/private` directory.
+Deploy the recorder and validation images together. Migration `0004` is in the
+maintenance bundle. The independent recorder can also create the missing table
+before capture. Only its container mounts the INDmoney directory.
+
+The service follows the approved session calendar. Two minutes before open,
+it requests a token and downloads the F&O instrument master. Tokens stay in
+memory. Restarting during a session generates a replacement, invalidating the
+previous TOTP token. Avoid parallel logins. A rejected login suspends attempts
+until the credentials change or the process restarts. Check the credentials
+before retrying. Rotate outside market hours.
+
+From `~/athena-postgres/recorder`, check `docker compose logs --tail 30 indmoney`.
+The service samples every three seconds during continuous trading and backs off
+after errors. It tracks three nearby strikes from its own NIFTY index and
+retains previous strikes. It also checks the recorded Groww contract terms
+every 30 seconds to recover any missed subscriptions. Exact matching requires
+NSE NIFTY index options with the same expiry, strike, CE/PE and lot size.
+Ambiguous instrument IDs are excluded. The closing auction stays Groww-only.
+
+In `athena_market`, inspect timing and coverage without dumping raw data.
+
+```sql
+SELECT observed_at AT TIME ZONE 'Asia/Kolkata' AS received_ist,
+       observed_at - requested_at AS latency,
+       snapshot->>'spot' AS nifty,
+       (SELECT count(*) FROM jsonb_each(snapshot->'books') b
+        WHERE b.value <> 'null'::jsonb) AS usable_books
+FROM broker_snapshots WHERE source = 'indmoney'
+ORDER BY observed_at DESC LIMIT 10;
+```
+
+The `response` column holds the full quote JSON. The `snapshot` column maps
+contract keys to INDmoney codes and best bid/ask pairs. Missing or crossed
+books have a null pair. No quote is carried forward. A failed request leaves a gap.
+
+The validator writes `reconciliation.cross_broker` in the intraday and final
+reports. Daily reconciliation displays totals. Download the JSON for up to
+20 examples per category with both receipt times and signed Groww minus
+INDmoney differences. The nearest receipt must be within 1.5 seconds and
+the INDmoney request must take at most 1.5 seconds. Coverage uses valid
+Groww observations as the denominator. The initial review thresholds are
+5 basis points for NIFTY and the larger of two ticks or 50 basis points for
+option midpoints. Below 95% coverage is incomplete. No usable snapshots
+means unavailable. Discrepancies can reflect timing, and INDmoney does not
+provide exchange timestamps in this response. Never use this comparison
+alone to set the paper worker's feed verification flag.
+
 ## News and market context
 
 The validator writes one JSONB object per capture to

@@ -4,7 +4,7 @@ import logging
 import platform
 import subprocess
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -47,14 +47,24 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
+                                   dotenv_settings, file_secret_settings):
+        # The recorder injects its private mounts into the process environment.
+        def local_settings():
+            return {k: v for k, v in dotenv_settings().items()
+                    if not k.lower().startswith(("groww_", "indmoney_"))}
+
+        return init_settings, env_settings, local_settings, file_secret_settings
+
     environment: str = "local"
 
     # SQLite locally by default; set to a Postgres/Cloud SQL/TimescaleDB DSN in prod.
     database_url: str = "sqlite:///./data/research.db"
 
-    groww_api_key: str | None = None
-    groww_api_secret: str | None = None
-    groww_totp_secret: str | None = None
+    groww_api_key: str | None = Field(default=None, repr=False)
+    groww_api_secret: str | None = Field(default=None, repr=False)
+    groww_totp_secret: str | None = Field(default=None, repr=False)
 
     # MarketAux supplies pre-calculated entity sentiment from article text.
     # The free plan returns at most three articles and allows 100 requests/day.
@@ -71,10 +81,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _fill_secrets_from_keychain(self) -> "Settings":
-        """If API secrets aren't set via env/.env (the
-        recommended setup -- keep them out of plain text entirely), fall back
-        to the macOS Keychain. Local dev convenience; production should use
-        Secret Manager instead (see docs/ARCHITECTURE.md)."""
+        """Keep the optional macOS Keychain fallback for local development."""
         if not self.groww_api_key:
             found = _read_keychain_secret("GROWW_API_KEY")
             if found:

@@ -30,11 +30,9 @@ pytest
 2. Go to https://groww.in/trade-api/api-keys → generate a **TOTP token**
    key (recommended: no daily manual approval needed, unlike the
    API-key-and-secret flow).
-3. Put the API key and TOTP secret in `.env`:
-   ```
-   GROWW_API_KEY=...
-   GROWW_TOTP_SECRET=...
-   ```
+3. Use the [broker setup utility](OPERATIONS.md#broker-credentials) to provision
+   the home server. Keep production broker credentials out of local `.env`
+   files. Development defaults to mock data.
 
 ### MarketAux pre-calculated sentiment (recommended)
 

@@ -38,6 +38,48 @@ def engine(monkeypatch):
     return db
 
 
+def test_broker_alignment_and_differences(engine):
+    from data_platform.storage.models import BrokerSnapshot
+    from scripts.indmoney_service import include_recorded
+    keys = {f"{DAY}/25000/{side}/65": {"code": side} for side in ("CE", "PE")}
+    selected = {}
+    include_recorded(engine, keys, selected, START, END)
+    assert set(selected) == set(keys)
+    with Session(engine) as s:
+        for sec in range(0, 120, 3):
+            received = START + timedelta(seconds=sec+.4)
+            snapshot = dict(spot=25100 if sec == 0 else 25000,
+                            books={key: [101,102] if sec == 0 else [99,100] for key in keys})
+            if sec == 6:
+                snapshot["books"] = {}
+            s.add(BrokerSnapshot(source="indmoney", observed_at=received,
+                requested_at=received-timedelta(seconds=2 if sec == 3 else .1),
+                response={}, snapshot=snapshot))
+        s.commit()
+    report = rc.reconcile(engine, DAY, CAL, END, REPLAY)
+    cross = report["cross_broker"]
+    assert cross["state"] == "divergent" and cross["slow_batches"] == 1
+    assert cross["index"]["matched"] == 39 and cross["index"]["outside"] == 1
+    assert cross["options"]["missing_contract"] == 2
+    assert cross["options"]["matched"] == 76 and cross["options"]["outside"] == 2
+    assert cross["options"]["examples"][0]["points"] == -2
+    assert "broker_divergence" in report["flags"]
+    assert not report["option_prices_independently_verified"]
+
+
+def test_independent_coverage_cannot_pass_on_one_matching_sample(engine):
+    from data_platform.storage.models import BrokerSnapshot
+    with Session(engine) as s:
+        s.add(BrokerSnapshot(source="indmoney", observed_at=START, requested_at=START,
+                             response={}, snapshot={"spot": 25000, "books": {}}))
+        s.commit()
+    result = rc.reconcile(engine, DAY, CAL, END, REPLAY)
+    cross = result["cross_broker"]
+    assert cross["state"] == "incomplete" and "broker_coverage" in result["flags"]
+    assert cross["index"]["matched"] == 1 and cross["index"]["missing_time"] == 39
+    assert cross["options"]["matched"] == 0
+
+
 def test_completed_minutes_and_healthy_session(engine):
     r = rc.reconcile(engine, DAY, CAL, START+timedelta(seconds=95))
     assert r["local"]["expected_minutes"] == 1 and r["local"]["index_samples"] == 20
@@ -47,6 +89,7 @@ def test_completed_minutes_and_healthy_session(engine):
     assert final["local"]["paired_batches"] == 40
     assert final["local"]["depth_lag_seconds"]["p95"] == .5
     assert not final["option_prices_independently_verified"]
+    assert final["cross_broker"]["state"] == "unavailable"
 
 
 def test_missing_data_and_mismatch(engine, monkeypatch):

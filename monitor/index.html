@@ -334,6 +334,11 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <section><h3>Continuous session</h3><p id="tickRanges"></p><small id="captureQuality"></small></section>
 <section><h3>Closing observation</h3><p id="auctionStatus"></p><small id="auctionCoverage"></small></section>
 </div>
+<section><h3>Groww and INDmoney</h3><p id="brokerSummary"></p><small id="brokerDetail"></small>
+<details id="brokerOutliers" hidden><summary>Price differences outside tolerance</summary>
+<div class="scroll"><table><thead><tr><th>Contract</th><th>Groww IST</th><th>INDmoney IST</th><th>Groww</th><th>INDmoney</th><th>Difference</th><th>Tolerance</th></tr></thead>
+<tbody id="brokerRows"></tbody></table></div>
+<small>First 20 differences per category. Options use the midpoint of the best bid and ask.</small></details></section>
 <div class="scroll"><table><thead><tr><th>NIFTY 50</th><th>Athena</th><th>NSE official</th><th>Difference · pts</th><th>Observed · IST</th></tr></thead><tbody id="reportPrices"></tbody></table></div>
 <p id="officialNote"></p>
 <details><summary>Feed quality and replay details</summary>
@@ -416,6 +421,7 @@ function addRow(id,cells){
 }
 let reportVersion=0, dailyReport=null;
 const reportReasons={
+ broker_divergence:'Groww and INDmoney prices differ',broker_coverage:'Independent coverage below 95%',
  feed_quality:'Check feed gaps and depth availability',missing_index_or_paired_depth:'Missing index or paired options',
  minute_deviations:'Minute prices outside tolerance',daily_deviations:'Daily differences to review',
  tick_range_deviations:'Ticks outside reference ranges',insufficient_tick_ranges:'Insufficient minute ranges',
@@ -440,6 +446,18 @@ function showDailyReport(data){
  put('forwardDiff',data.differences==null?'No worker comparison':fmt(data.differences)+' worker mismatches');
  put('reportFlags',r.flags.map(k=>reportReasons[k]||k).join(' · '));
  const ranges=q.tick_ranges,auction=r.closing_observations;
+ const cross=r.cross_broker;
+ const states={divergent:'Differences detected',incomplete:'Partial coverage',within_tolerance:'Within tolerance',unavailable:'No comparable snapshots'};
+ put('brokerSummary',cross?states[cross.state]:'Independent comparison unavailable');
+ const coverage=(label,x)=>label+' '+fmt(x.matched)+' / '+fmt(x.eligible)+' matched, '+fmt(x.outside)+' outside tolerance';
+ put('brokerDetail',cross?[coverage('Index',cross.index),coverage('Option midpoints',cross.options),
+   'Receipt times within '+cross.max_skew_seconds+' s',
+   fmt(cross.options.missing_contract)+' unmatched contract observations'].join(' · '):'');
+ el('brokerRows').replaceChildren();
+ const examples=cross?[...cross.index.examples,...cross.options.examples]:[];
+ el('brokerOutliers').hidden=!examples.length;
+ for(const x of examples)addRow('brokerRows',[x.contract,clock(x.groww_at),clock(x.indmoney_at),
+   fmt(x.groww),fmt(x.indmoney),fmt(x.points),fmt(x.tolerance)]);
  put('tickRanges',ranges?fmt(ranges.inside)+' of '+fmt(ranges.checked)+' ticks inside reference ranges · '+fmt(ranges.outside)+' outside · '+fmt(ranges.unchecked)+' unchecked':'Tick ranges unavailable in this report.');
  put('captureQuality','First index delay '+(q.opening_delay_seconds==null?'unknown':fmt(q.opening_delay_seconds)+' s')+' · Missing depth '+fmt(q.issues.missing||0)+' · Stale depth '+fmt(q.issues.stale||0));
  const labels={match:'Matches NSE',mismatch:'Differs from NSE',pending_reference:'Awaiting NSE',no_final_tick:'No fresh tick from 15:40 to 15:45'};

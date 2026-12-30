@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
 from paper.broker import Book, Rules, paise
+from paper.cross_broker import Comparison
+from research.quotes import contract_key
 from paper.readiness import paired_books
 from research.replay import IST, MINUTE, UTC, quality, session_bounds, utc
 from research.quotes import AUCTION_SOURCE, PROBE_SOURCE, recording_end
@@ -106,7 +108,7 @@ def probe_comparison(session, start, end, prices):
     return dict(regular=measure(prices), combined=measure(extra | prices))
 
 
-def scan(session, start, end, bars=None):
+def scan(session, start, end, bars=None, comparison=None):
     expected = {start+i*MINUTE for i in range((end-start)//MINUTE)}
     ticks = session.scalars(select(IndexSample).where(IndexSample.source=="groww",
         IndexSample.simulated.is_(False), IndexSample.observed_at >= start,
@@ -130,6 +132,8 @@ def scan(session, start, end, bars=None):
         previous = seen
         lag.append(delay)
         prices[seen] = (event, tick.price)
+        if comparison:
+            comparison.compare(seen, tick.price)
     gaps.append((end-previous).total_seconds())
     if gaps[-1] > 6:
         interruptions.append(dict(after=previous.isoformat(), seconds=round(gaps[-1], 3)))
@@ -187,6 +191,9 @@ def scan(session, start, end, bars=None):
                 errors["terms_or_units"] += 1
                 continue
             books.append(book)
+            if comparison:
+                comparison.compare(seen, (q.bid+q.ask)/2,
+                    contract_key(c.expiry, c.strike, c.side, c.lot), c.tick)
         if seen in prices and paired_books(seen, prices[seen][1], books, spread):
             liquid.add(minute(seen))
             paired += 1
@@ -257,7 +264,9 @@ def reconcile(market, day, calendar, now, replay=None):
     with Session(market) as session:
         if market.dialect.name == "postgresql":
             session.connection(execution_options={"isolation_level":"REPEATABLE READ"})
-        local, prices = scan(session, start, end, bars)
+        comparison_feed = Comparison(session, start, end)
+        local, prices = scan(session, start, end, bars, comparison_feed)
+        cross = comparison_feed.report()
         if stop > close and now >= stop:
             auction = closing_observations(session, close, stop)
     deviations = []
@@ -278,6 +287,11 @@ def reconcile(market, day, calendar, now, replay=None):
     daily_delta = {k: round(local["sampled_ohlc"][k]-v, 4) for k,v in daily.items()
                    if k in local["sampled_ohlc"]}
     flags = []
+    if cross["state"] == "divergent":
+        flags.append("broker_divergence")
+    if ((cross["usable_batches"] or cross["slow_batches"])
+            and min(cross["index"]["coverage"], cross["options"]["coverage"]) < MIN_COVERAGE):
+        flags.append("broker_coverage")
     if not local["index_samples"] or not local["paired_batches"]:
         flags.append("missing_index_or_paired_depth")
     if local["issues"] or local["gaps_over_6s"] or local["missing_index_ist"] or local["no_liquid_pair_ist"]:
@@ -323,7 +337,7 @@ def reconcile(market, day, calendar, now, replay=None):
     status = "REVIEW" if flags else "INTRADAY" if now < stop else "INDEX_MATCH"
     return dict(day=day, generated_at=now.isoformat(), through_exclusive_ist=label(end),
                 status=status, flags=flags, local=local, minute_reference=comparison,
-                closing_observations=auction,
+                closing_observations=auction, cross_broker=cross,
                 daily_reference=dict(source="NSE NIFTY 50 daily index report", error=daily_error,
                                      retrieved_at=fetched, review_fields=differences,
                                      ohlc=daily, sampled_minus_official_points=daily_delta),

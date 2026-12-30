@@ -61,7 +61,7 @@ docker build --label "org.opencontainers.image.revision=$revision" --build-arg "
 docker run --rm --network none --read-only --tmpfs /tmp --user 1000:1000 --entrypoint python \
     "$val:$revision" -B -c 'from research.finbert import FinBERT; import paper.validation; assert FinBERT().score(["Profits rose sharply"])[0] > 0'
 docker build --label "org.opencontainers.image.revision=$revision" -t "$web:$revision" "$stage/monitor/src"
-docker run --rm --network none --entrypoint python "$rec:$revision" -B -c 'import scripts.nifty_session, paper.worker, paper.validation'
+docker run --rm --network none --entrypoint python "$rec:$revision" -B -c 'import scripts.nifty_session, scripts.indmoney_service, paper.worker, paper.validation'
 docker run --rm --network none "$web:$revision" python -B -c 'import lab'
 guard "$stage"
 
@@ -73,6 +73,7 @@ recreate() {
 
 rollback() {
     trap - ERR HUP INT TERM
+    compose recorder rm -sf indmoney || true
     echo "Deployment failed. Restoring previous source and images."
     for p in "${projects[@]}"; do
         for item in src compose.yaml; do

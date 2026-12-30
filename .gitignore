@@ -3,6 +3,12 @@ venv/
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
+private/
+credentials.json
+GROWW_API_KEY
+GROWW_TOTP_SECRET
 data/
 *.db
 .DS_Store
