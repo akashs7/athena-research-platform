@@ -83,6 +83,14 @@ in [index_anomalies](OPERATIONS.md#investigating-invalid-index-reads) with
 the decoded response and available protobuf bytes. Verify the first live
 rows after rollout. Dec 30 payloads cannot be recovered from reason codes.
 
+### P0 development priority
+
+[Data capture and model accuracy](DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy)
+come first. Alongside the index investigation, verify headline capture and
+add publisher summaries and permitted article text to PostgreSQL. Article
+scoring and divergence analysis are planned. Compare them against headline-only
+FinBERT on held-out sessions before changing the weighted model.
+
 ### Next checks
 
 1. On the next session, distinguish decoded zero from negative prices and

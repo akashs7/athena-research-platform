@@ -205,6 +205,11 @@ To preview locally, run `python infra/deploy.py` from an activated environment. 
 
 ## Next acceptance checks
 
+**P0 is [data capture and model accuracy](docs/DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy).**
+Verify market and headline capture, archive permitted article content, and
+test whether it improves 60- and 120-minute NIFTY forecasts over headline-only
+FinBERT.
+
 1. Confirm startup timing, first usable option pair and full-session replay agreement without a mid-session rollout.
 2. Review closing observations and independently verify option prices, sizes and contract terms before enabling paper entries.
 3. Test recovery, alerts and phone controls. Freeze strategy and cost assumptions before forward evaluation.
