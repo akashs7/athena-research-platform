@@ -21,6 +21,7 @@ from paper.worker import database, observations, reports
 from research.replay import IST, UTC, session_bounds
 from research.quotes import report_due
 from research.context import capture
+from research.finbert import FinBERT
 from data_platform.storage.context_store import prepare
 
 
@@ -136,9 +137,9 @@ def update_report(market, ledger, day, calendar, now, folder):
           "matched minutes", report["minute_reference"]["matched"], flush=True)
 
 
-def capture_context(day, schedule, market):
+def capture_context(day, schedule, market, scorer):
     try:
-        capture(day, *session_bounds(day, schedule), market)
+        capture(day, *session_bounds(day, schedule), market, scorer)
     except Exception as exc:
         print("External context unavailable:", type(exc).__name__, flush=True)
 
@@ -160,12 +161,13 @@ def main():
     imported = prepare(market, Path("/reports"))
     print(f"Imported {imported} external snapshots. Monitoring reconciliation with no forward writes.")
     collector = ThreadPoolExecutor(max_workers=1)
+    scorer = FinBERT()
     task = None
     while True:
         now = datetime.now(UTC)
         day = now.astimezone(IST).date().isoformat()
         if day in calendar and (task is None or task.done()):
-            task = collector.submit(capture_context, day, calendar, market)
+            task = collector.submit(capture_context, day, calendar, market, scorer)
         try:
             operations.update(market, ledger, calendar, now, Path("/reports"))
         except Exception as exc:

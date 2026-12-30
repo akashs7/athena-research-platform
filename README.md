@@ -11,6 +11,12 @@ succeeded. The home server runs revision `8c507d4`, including the
 [Signals tab](https://athena.s7labs.dev/#signals), interactive charts and
 optional US market and news indicators.
 
+**Pending rollout.** The weighted paper score now requires fresh FinBERT
+sentiment. The validator scores captured headlines on the server and the
+worker uses their recency-weighted mean in the registered news slot.
+The Signals tab shows its contribution. [Deployment](docs/DEPLOY.md#finbert-inference)
+installs the model automatically.
+
 - **Capture:** 6,871 of 7,339 checks passed. Nonpositive index readings
   left a 23-minute 54-second gap. Option depth continued throughout.
 - **Reconciliation:** Replay matched the worker. All 352 comparable minutes
@@ -111,9 +117,9 @@ export includes individual observations and trial amounts in paise.
 
 ### Explain decisions and compare settings
 
-**Optional external indicators.** In Parameter Playground, select a recorded
+**External comparisons.** In Parameter Playground, select a recorded
 session and use **Compare external indicators** to add US VIX changes,
-S&P 500 returns and NIFTY news sentiment. Captured mode uses snapshots
+S&P 500 returns or test VADER in place of FinBERT. Captured mode uses snapshots
 available at each decision time. See [PostgreSQL news snapshots](docs/OPERATIONS.md#news-and-market-context)
 for the storage format and a query for individual headlines. Historical reconstruction uses dated
 archives and is for exploratory comparisons only. See the
@@ -198,6 +204,11 @@ The script blocks deployment from 30 minutes before open until 30 minutes after 
 To preview locally, run `python infra/deploy.py` from an activated environment. Use `python infra/deploy.py --apply` to release a committed checkout via the `home-server` SSH alias. See [deployment and recovery](docs/DEPLOY.md) for details.
 
 ## Next acceptance checks
+
+**P0 is [data capture and model accuracy](docs/DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy).**
+Verify market and headline capture, archive permitted article content, and
+test whether it improves 60- and 120-minute NIFTY forecasts over headline-only
+FinBERT.
 
 1. Confirm startup timing, first usable option pair and full-session replay agreement without a mid-session rollout.
 2. Review closing observations and independently verify option prices, sizes and contract terms before enabling paper entries.

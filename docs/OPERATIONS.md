@@ -42,6 +42,21 @@ the timezone-aware capture time. Each object contains US closes, news,
 and collection errors. The Lab reads these objects in capture order.
 Reconstructed searches never enter this archive.
 
+The validator scores each unique title locally with FinBERT. The observation
+time follows inference. For each weighted decision, the worker averages
+positive minus negative probabilities over the preceding 24 hours, using
+12-hour exponential decay. The existing news weight applies once before
+tanh. The default equal-weight model assigns 1/12. A failed refresh can use
+the last successful score for up to 20 minutes from its original observation.
+An empty successful refresh, expired score or inactive model weight leaves
+the weighted signal unavailable. A valid neutral score is zero.
+
+The worker stores the selected snapshot timestamp (or null) in decision
+visibility for deterministic audits. Nominal replay preserves the original
+technical-only archive through 30 December 2026 for days without FinBERT.
+The offline study keeps its technical control. In the Lab, a nonzero news
+override substitutes VADER for FinBERT in the experimental variant.
+
 At startup the validator creates the table if needed, grants the monitor
 role SELECT and imports existing `/reports/YYYY-MM-DD.context.json` files.
 Identical imports are safe to repeat. Conflicts abort the import without
@@ -55,6 +70,8 @@ SELECT s.trading_day, s.observed_at AT TIME ZONE 'Asia/Kolkata' AS captured_ist,
        (n->>'published')::timestamptz AT TIME ZONE 'Asia/Kolkata' AS published_ist,
        n->>'title' AS headline, n->>'publisher' AS publisher, n->>'url' AS article_url,
        (n->>'score')::double precision AS vader_compound,
+       (n->>'finbert_score')::double precision AS finbert_score,
+       s.payload->'finbert'->>'revision' AS finbert_revision,
        s.payload->'news_model'->>'version' AS vader_version, n->>'id' AS title_hash
 FROM context_snapshots AS s
 CROSS JOIN LATERAL jsonb_array_elements(s.payload->'news') AS article(n)

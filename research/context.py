@@ -95,7 +95,7 @@ def collect(start, until, historical=False, previous=None):
     return snapshot
 
 
-def capture(day, start, end, market):
+def capture(day, start, end, market, scorer=None):
     """Run in the validation service, outside the recorder and order loop."""
     now = datetime.now(UTC)
     if not start-timedelta(minutes=10) <= now < end:
@@ -108,6 +108,11 @@ def capture(day, start, end, market):
         if now-datetime.fromisoformat(previous["observed"]) < timedelta(minutes=interval):
             return
     snapshot = collect(start, now, previous=previous)
+    if scorer is not None:
+        from research.finbert import enrich
+        enrich(snapshot, scorer)
+        # A title cannot influence decisions until inference has completed.
+        snapshot["observed"] = datetime.now(UTC).isoformat()
     with market.begin() as conn:
         save(conn, day, snapshot)
 
@@ -122,6 +127,37 @@ class Context:
         if historical:
             return cls([collect(start, end, historical=True)], True)
         return cls(load_day(session, day))
+
+    def finbert_at(self, now, *, cutoff=None):
+        """Use only completed same-session inference visible to a decision."""
+        for row in reversed(self.rows):
+            observed = datetime.fromisoformat(row["observed"])
+            if observed > now or (cutoff is not None and observed > cutoff):
+                continue
+            if now-observed > NEWS_TTL:
+                return None
+            if {"news_sentiment", "finbert"}.intersection(row.get("errors", ())):
+                continue
+            metadata = row.get("finbert", {})
+            if metadata.get("status") != "ok":
+                return None
+            total = weight = count = 0
+            for item in row["news"]:
+                published = datetime.fromisoformat(item["published"])
+                if published > observed or now-published > timedelta(hours=24):
+                    continue
+                score = item.get("finbert_score")
+                if not isinstance(score, (int, float)) or not -1 <= score <= 1:
+                    return None
+                w = math.exp(-(now-published).total_seconds()/43200)
+                total += w*score
+                weight += w
+                count += 1
+            if weight:
+                return dict(scaled=total/weight, count=count, observed=row["observed"],
+                            revision=metadata["revision"])
+            return None
+        return None
 
     def at(self, now):
         row = next((r for r in reversed(self.rows) if self.historical or

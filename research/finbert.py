@@ -1,4 +1,5 @@
-"""Offline FinBERT inference on exact captured titles. No imports in live services."""
+"""FinBERT inference on exact titles in the validator and offline study only."""
+import os
 from hashlib import sha256
 from pathlib import Path
 
@@ -14,7 +15,7 @@ class FinBERT:
     def _load(self):
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-        folder = Path("data/finbert") / REVISION
+        folder = Path(os.getenv("FINBERT_DIR", "data/finbert")) / REVISION
         source = folder if (folder / "model.safetensors").is_file() else MODEL
         opts = dict(revision=REVISION, trust_remote_code=False)
         self.tokenizer = AutoTokenizer.from_pretrained(source, **opts)
@@ -40,6 +41,24 @@ class FinBERT:
                     for title, values in zip(batch, probabilities, strict=True):
                         self.cache[title] = values[self.labels["positive"]] - values[self.labels["negative"]]
         return [self.cache[t] for t in titles]
+
+
+def enrich(snapshot, scorer):
+    """Keep the original VADER score, even when inference fails."""
+    snapshot["finbert"] = dict(model=MODEL, revision=REVISION, status="empty")
+    if not snapshot["news"]:
+        return
+    try:
+        titles = [item["title"] for item in snapshot["news"]]
+        scores = scorer.score(titles)
+        if len(scores) != len(titles) or not all(-1 <= score <= 1 for score in scores):
+            raise ValueError("Invalid FinBERT response")
+        for item, score in zip(snapshot["news"], scores):
+            item["finbert_score"] = score
+        snapshot["finbert"]["status"] = "ok"
+    except Exception as exc:
+        snapshot["finbert"].update(status="error", error=type(exc).__name__)
+        snapshot["errors"].append("finbert")
 
 
 def paired(rows, scorer):

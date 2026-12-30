@@ -1,5 +1,8 @@
 from copy import deepcopy
 from unittest.mock import Mock
+import math
+
+import pytest
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -7,7 +10,7 @@ from sqlalchemy.orm import Session
 from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
 from monitor import lab
 from research.context import Context
-from research.finbert import FinBERT, paired
+from research.finbert import FinBERT, enrich, paired
 from research.replay import MINUTE, session_bounds
 from scripts.compare_sentiment import accuracy, forward, study, summarize
 
@@ -19,6 +22,32 @@ START, END = session_bounds(DAY, SCHEDULE)
 def snapshot(offset=0):
     at = (START + offset*MINUTE).isoformat()
     return dict(observed=at, markets={}, news=[dict(title="NIFTY Falls", score=-.8, published=at)])
+
+
+def test_live_inference_failure_retains_vader_and_expires_prior_score():
+    good, failed = snapshot(), snapshot(10)
+    good["errors"], failed["errors"] = [], []
+    model = FinBERT()
+    model.cache["NIFTY Falls"] = .7
+    enrich(good, model)
+    broken = Mock()
+    broken.score.side_effect = RuntimeError("private")
+    enrich(failed, broken)
+    assert failed["news"][0]["score"] == -.8 and "private" not in str(failed)
+    assert failed["finbert"]["status"] == "error"
+    ctx = Context([good, failed])
+    assert ctx.finbert_at(START-MINUTE) is None
+    assert ctx.finbert_at(START+20*MINUTE)["scaled"] == pytest.approx(.7)
+    assert ctx.finbert_at(START+21*MINUTE) is None
+    assert Context([failed]).finbert_at(START+10*MINUTE) is None
+    assert Context([good, snapshot(10)]).finbert_at(START+10*MINUTE) is None
+
+
+def test_vader_experiment_replaces_news_once():
+    signal = dict(contributions={"ema_cross":.1, "news_sentiment":.06})
+    context = dict(news_sentiment=dict(scaled=-.60))
+    assert lab.rescore(signal, 0, {"news_sentiment":0}, context) == pytest.approx(math.tanh(.16))
+    assert lab.rescore(signal, 0, {"news_sentiment":1}, context) == pytest.approx(math.tanh(.05))
 
 
 def test_pairing_exact_text_and_no_hash_reconstruction():

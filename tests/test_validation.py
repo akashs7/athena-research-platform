@@ -103,7 +103,7 @@ def test_late_commit_replayed_only_after_worker_saw_it():
         worker.cycle(conn, market, START+timedelta(seconds=63), CAL)
         worker.cycle(conn, market, END, CAL)
         rows = list(conn.execute(select(worker.observations).order_by(worker.observations.c.at)))
-        assert rows[0].sample["visible"] == {"index":0, "depth":0}
+        assert rows[0].sample["visible"] == {"index":0, "depth":0, "finbert":None}
         assert [row.sample["spot"] for row in rows] == [None, 25000, 25003]
     report = audit(market, ledger, DAY, CAL)
     assert report["deterministic"] and report["coverage_matches"]

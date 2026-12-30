@@ -119,6 +119,22 @@ Add dependencies needed by the tests to `requirements-test.txt`. The full
 server and migration dependencies. Docker builds on the home server use
 their own layer cache.
 
+## FinBERT inference
+
+The deployment builds a separate CPU validator image from the candidate
+recorder image. The first build downloads CPU PyTorch and the pinned
+[ProsusAI FinBERT](https://huggingface.co/ProsusAI/finbert) tokenizer and
+weights. Docker caches these layers. The model card lists CC BY-NC-SA 4.0.
+The build checks the weights digest and runs inference. The rollout tests
+the image offline as a non-root user before switching services. Rollback
+restores the previous validator image alongside the recorder and web images.
+
+The validator reads local model files under `/opt/finbert`. No manual
+model setup is needed. News retrieval still requires network access.
+After a session starts, check the [captured scores](OPERATIONS.md#news-and-market-context)
+and the worker signal. A successful build alone cannot verify headline
+availability or predictive performance.
+
 ## Troubleshoot a WebSocket handshake failure
 
 For SSH exit 255 the Actions runner makes one diagnostic WebSocket request
@@ -143,9 +159,9 @@ See [Cloudflare Tunnel troubleshooting](https://developers.cloudflare.com/cloudf
 The script checks both calendars and blocks deployment from 30 minutes before
 open until 30 minutes after the strategy close (16:00 IST on regular days).
 This protects the 15:45 capture cutoff and 15:47 audit start. It requires a paused, flat worker with no
-unresolved exposure or queued commands. It builds two commit-tagged images on
-the server using Docker's build cache. The worker and validator share the
-recorder image and mount their own code. The dashboard uses the web image.
+unresolved exposure or queued commands. It builds three commit-tagged images on
+the server using Docker's build cache. The worker shares the recorder image.
+The validator adds CPU inference to that base. The dashboard uses the web image.
 
 After import checks, the script swaps application source and Compose files,
 then runs [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/)

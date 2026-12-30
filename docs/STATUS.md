@@ -83,6 +83,14 @@ in [index_anomalies](OPERATIONS.md#investigating-invalid-index-reads) with
 the decoded response and available protobuf bytes. Verify the first live
 rows after rollout. Dec 30 payloads cannot be recovered from reason codes.
 
+### P0 development priority
+
+[Data capture and model accuracy](DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy)
+come first. Alongside the index investigation, verify headline capture and
+add publisher summaries and permitted article text to PostgreSQL. Article
+scoring and divergence analysis are planned. Compare them against headline-only
+FinBERT on held-out sessions before changing the weighted model.
+
 ### Next checks
 
 1. On the next session, distinguish decoded zero from negative prices and
@@ -121,9 +129,9 @@ then the normal ten-minute schedule resumes. Check the next failure for
 **Context storage.** All 37 Dec 30 snapshots were imported into PostgreSQL
 and matched the saved report. The 1,324 headline observations include
 repeats and lack original text. After deployment, new captures will retain
-the [headline and its individual VADER score](OPERATIONS.md#news-and-market-context)
-for matched comparisons with FinBERT. Neither model has been promoted to
-the forward worker.
+the [headline and both sentiment scores](OPERATIONS.md#news-and-market-context).
+The pending worker requires FinBERT for its weighted score. VADER remains
+available for research comparisons. Paper entries remain paused.
 
 **Offline sentiment study.** The [paired replay](SENTIMENT_STUDY.md) ran
 with real FinBERT weights on synthetic fixtures. The 37 archived snapshots

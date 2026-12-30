@@ -8,7 +8,32 @@
 is running on the home server. Paper entries remain paused. See the
 [session review](STATUS.md) for the failed checks and their timing.
 
-### Capture and validation
+### P0 — Data capture and model accuracy
+
+Prioritize reliable NIFTY recordings and news capture together. Use the
+headline-only FinBERT model as the baseline for measuring whether article
+content improves 60- and 120-minute forecasts.
+
+#### Capture news as it becomes available
+
+- [ ] Verify that PostgreSQL receives original headlines, publisher, URL, publication time, capture time and both sentiment scores. Confirm replay can reproduce each decision from stored inputs.
+- [ ] Capture RSS summaries and retrieve article text from publishers where access and retention are permitted. Keep retrieval independent of index and depth recording. Preserve the headline if retrieval fails.
+- [ ] Store summaries and article versions in PostgreSQL with the source URL, content hash, retrieval time, extraction status and failure reason. Record when each score became available. Never use a later revision in an earlier decision.
+- [ ] Identify syndicated and duplicate stories across publishers. Report unique stories, extraction success, missing content and time to first usable score by publisher.
+
+#### Measure the value of article content
+
+- [ ] Score paragraphs with FinBERT, splitting long passages within the model's token limit. Save individual scores, model revision and the aggregation method. Keep summary-only observations distinct from full articles.
+- [ ] Track `headline_sentiment`, `content_sentiment` and `sentiment_divergence` independently. Define divergence as content minus headline sentiment for the same story. Flag opposite signs and leave divergence missing when either score is unavailable.
+- [ ] Extend the [sentiment study](SENTIMENT_STUDY.md) to compare headline-only, content-only, combined and divergence variants on the same eligible decision minutes. Report coverage across all minutes, including missed signals from delayed or unavailable articles.
+- [ ] Measure directional accuracy, abstentions and sample counts at both horizons. Compare paper trade count, net P&L after costs and drawdown under identical execution rules. Check whether results depend on a single publisher, session or duplicate story.
+
+**Decision before changing weights** — Define success criteria before testing
+on held-out sessions. Record whether any accuracy gain persists after accounting
+for capture delays, coverage and trading costs. Keep headline-only scoring in
+place if the evidence is inconclusive.
+
+#### Market capture and validation
 
 - [x] Compare recorded worker observations with deterministic replay. December 29 and 30 had zero differences.
 - [x] Verify a separate post-close observation against NSE on December 29.
