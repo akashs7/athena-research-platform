@@ -88,7 +88,7 @@ def timeline(conn, day, start, end):
     # Read only minute decisions plus broker events between them, including delayed fills.
     rows = conn.execute(select(observations.c.at, observations.c.sample).where(
         observations.c.day == day, observations.c.sample["decide"].as_boolean().is_(True)))
-    points = {at: dict(at=at, action="OBSERVE", reason="Mode: "+sample["mode"],
+    points = {at: dict(at=at, decision=True, action="OBSERVE", reason="Mode: "+sample["mode"],
                        score=sample.get("score"), spot=sample.get("spot"),
                        failed=[k for k,v in sample["checks"].items() if not v])
               for at, sample in rows}
@@ -96,7 +96,7 @@ def timeline(conn, day, start, end):
         events.c.account == ACCOUNT, events.c.at.between(start.isoformat(timespec="microseconds"),
                                                          end.isoformat(timespec="microseconds")))
     for at, action, reason, detail in conn.execute(query):
-        point = points.setdefault(at, dict(at=at, failed=[], score=detail.get("score"), spot=detail.get("spot")))
+        point = points.setdefault(at, dict(at=at, decision=False, failed=[], score=detail.get("score"), spot=detail.get("spot")))
         if action == "WAIT" and reason == "neutral or unavailable":
             reason = "Score unavailable" if point["score"] is None else "Neutral score"
         point.update(action=action, reason=reason, symbol=detail.get("symbol"))

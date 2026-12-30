@@ -1,5 +1,79 @@
 # Captured news study
 
+## Full-article study
+
+The validator supports operator-approved HTTPS RSS 2.0 feeds whose
+`content:encoded` field contains the complete publisher article. Collection is
+off by default. Only configure sources that permit storage and analysis.
+The integration never follows article links. Google News descriptions stay
+with the existing headline snapshots and never qualify as full text.
+
+To enable later, set the following in the server's `worker/.env` with approved
+publisher names and URLs, then recreate the validation service. This is an
+example only. Leave the variable unset to disable collection.
+
+```dotenv
+ATHENA_ARTICLE_FEEDS='{"Example":"https://example.org/full-text.rss"}'
+```
+
+Migration `0005` adds `article_versions` to the market database. The collector
+also creates the table on first use. It checks feeds every ten minutes from
+ten minutes before open through continuous trading. It selects NIFTY titles
+published in the last 24 hours and stores the article URL, publication and
+retrieval times, cleaned text, summary, hashes and inference times. Changed
+versions append new rows. Headline-only and summary-only items are archived
+separately from successful body scores. Publisher errors leave the existing
+headline pipeline running.
+
+Run from the deployed worker directory with completed session dates, or run
+the module locally with a read-only `DATABASE_URL`. Include earlier training
+dates as well as the sessions being evaluated.
+
+```sh
+docker compose exec -T validation python -m research.article_study 2026-12-30 2026-12-31
+```
+
+### Reading the report
+
+- The latest visible version of each story is eligible only after retrieval,
+  both scores and the archive observation. Exact duplicate bodies count once.
+  FinBERT scores every paragraph in token windows. The body score is the
+  token-weighted mean. Within a 24-hour window, stories use a 12-hour decay
+  constant. The paired headline baseline uses only titles with usable bodies,
+  so its universe can differ from the production Google News signal.
+- Compare headline, content, their average and content minus headline at the
+  same minutes. The report includes coverage, publisher counts, opposite
+  signs, abstentions and directional accuracy. Paired gain is measured in
+  percentage points when both scores call direction. Forecasts use complete
+  60-, 90- and 120-minute windows inside one session. Adjacent forecasts
+  overlap and are correlated.
+- Only real Groww observations confirmed by INDmoney enter replay. The
+  independent request duration and receipt skew must each be at most 1.5
+  seconds. Confirmation must already exist at the replay clock. The index
+  tolerance is 5 basis points. Each bid and ask must independently match
+  within the larger of two ticks or 50 basis points. Missing or divergent
+  prices cannot fill orders. This checks price agreement, not independent
+  validation of order sizes or exchange timestamps.
+- All strategies use the same paper execution policy, in-memory ledger and
+  fees. Unresolved positions suppress net P&L and drawdown. No usable
+  observations yield a reason instead of a fabricated performance result.
+- The candidate fits ridge regression to 90-minute direction with an
+  unpenalized intercept and penalty 1. It requires both directions, 30
+  labels and five earlier sessions. Only features with 30 finite values and
+  nonzero variation enter the fit. Missing values contribute zero after
+  standardization. The report shows mean absolute contributions and the
+  accuracy change when omitting each term without retraining. Check call
+  counts because omissions may change abstentions. The candidate is
+  research-only and never updates the production weight registry.
+
+Before considering a model change, require positive paired improvements at
+both 60 and 120 minutes on later sessions, positive incremental net P&L after
+fees, and no increase in drawdown. Inspect missing coverage, publisher
+concentration and individual sessions. Inconclusive evidence leaves the
+headline model in place.
+
+## Original VADER and headline FinBERT comparison
+
 Run this outside the recorder, worker and dashboard. The study reads the
 market database, keeps inference local and simulates orders in memory.
 The December 30 archive had 1,324 headline observations but no original

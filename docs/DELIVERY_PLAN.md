@@ -16,15 +16,20 @@ content improves 60- and 120-minute forecasts.
 
 #### Capture news as it becomes available
 
+The [article study](SENTIMENT_STUDY.md#full-article-study) is implemented
+for full-text RSS feeds. No publishers are configured. Production capture,
+independent quote coverage and held-out results remain unverified.
+
 - [ ] Verify that PostgreSQL receives original headlines, publisher, URL, publication time, capture time and both sentiment scores. Confirm replay can reproduce each decision from stored inputs.
-- [ ] Capture RSS summaries and retrieve article text from publishers where access and retention are permitted. Keep retrieval independent of index and depth recording. Preserve the headline if retrieval fails.
-- [ ] Store summaries and article versions in PostgreSQL with the source URL, content hash, retrieval time, extraction status and failure reason. Record when each score became available. Never use a later revision in an earlier decision.
+- [x] Capture RSS summaries and publisher-supplied article bodies independently of market recording. Preserve headlines when full text is missing.
+- [x] Store summaries and article versions in PostgreSQL with the source URL, content hash, retrieval time, extraction status and failure reason. Record when each score became available. Never use a later revision in an earlier decision.
 - [ ] Identify syndicated and duplicate stories across publishers. Report unique stories, extraction success, missing content and time to first usable score by publisher.
 
 #### Measure the value of article content
 
-- [ ] Score paragraphs with FinBERT, splitting long passages within the model's token limit. Save individual scores, model revision and the aggregation method. Keep summary-only observations distinct from full articles.
-- [ ] Track `headline_sentiment`, `content_sentiment` and `sentiment_divergence` independently. Define divergence as content minus headline sentiment for the same story. Flag opposite signs and leave divergence missing when either score is unavailable.
+- [x] Score paragraphs with FinBERT, splitting long passages within the model's token limit. Save individual scores, model revision and the aggregation method. Keep summary-only observations distinct from full articles.
+- [x] Track headline sentiment, content sentiment and divergence independently. Define divergence as content minus headline sentiment for the same story. Flag opposite signs and leave divergence missing when either score is unavailable.
+- [x] Fit research-only candidate weights using earlier sessions and compare indicator contributions on later sessions with independently confirmed prices.
 - [ ] Extend the [sentiment study](SENTIMENT_STUDY.md) to compare headline-only, content-only, combined and divergence variants on the same eligible decision minutes. Report coverage across all minutes, including missed signals from delayed or unavailable articles.
 - [ ] Measure directional accuracy, abstentions and sample counts at both horizons. Compare paper trade count, net P&L after costs and drawdown under identical execution rules. Check whether results depend on a single publisher, session or duplicate story.
 

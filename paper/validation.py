@@ -1,6 +1,7 @@
 """Read-only session audits and independent external context collection."""
 import argparse
 import json
+import os
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +23,7 @@ from research.replay import IST, UTC, session_bounds
 from research.quotes import report_due
 from research.context import capture
 from research.finbert import FinBERT
+from research.articles import capture_articles
 from data_platform.storage.context_store import prepare
 
 
@@ -160,7 +162,9 @@ def main():
         return
     imported = prepare(market, Path("/reports"))
     print(f"Imported {imported} external snapshots. Monitoring reconciliation with no forward writes.")
-    collector = ThreadPoolExecutor(max_workers=1)
+    collector = ThreadPoolExecutor(max_workers=2)
+    article_model = FinBERT()
+    article_task = next_articles = None
     scorer = FinBERT()
     task = None
     while True:
@@ -168,6 +172,15 @@ def main():
         day = now.astimezone(IST).date().isoformat()
         if day in calendar and (task is None or task.done()):
             task = collector.submit(capture_context, day, calendar, market, scorer)
+        if (day in calendar and os.getenv("ATHENA_ARTICLE_FEEDS")
+                and (article_task is None or article_task.done())
+                and (next_articles is None or now >= next_articles)):
+            start, end = session_bounds(day, calendar)
+            if start-timedelta(minutes=10) <= now < end:
+                if article_task and article_task.exception():
+                    print("Article archive failed", type(article_task.exception()).__name__, flush=True)
+                article_task = collector.submit(capture_articles, market, day, article_model)
+                next_articles = now + timedelta(minutes=10)
         try:
             operations.update(market, ledger, calendar, now, Path("/reports"))
         except Exception as exc:

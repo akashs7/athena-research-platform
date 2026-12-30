@@ -6,7 +6,7 @@ from paper.broker import Book, paise
 from research.replay import MINUTE, quality, signal_at, utc
 
 
-def inputs(session, now, decide, ticks, rows, simulated):
+def inputs(session, now, decide, ticks, rows, simulated, *, validation=None):
     session.info.pop("signal", None)
     bars, spot = [], None
     recent = []
@@ -36,6 +36,9 @@ def inputs(session, now, decide, ticks, rows, simulated):
     session.info["quality"] = {}
     for q, c in rows:
         latest.pop(c.symbol, None)
+        if validation is not None and not validation.book(q, c, now):
+            session.info["quality"][c.symbol] = "unverified"
+            continue
         session.info["quality"][c.symbol] = quality(q, now)
         if session.info["quality"][c.symbol] == "ok":
             try:

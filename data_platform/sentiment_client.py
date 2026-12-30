@@ -244,6 +244,7 @@ class NewsSentimentClient:
                 {
                     "title": title,
                     "link": link,
+                    "summary": (item.findtext("description") or "").strip() or None,
                     "publisher": (item.findtext("source") or "").strip() or None,
                     "published_at": published_at.isoformat(),
                     "score": self._analyzer.polarity_scores(title)["compound"],

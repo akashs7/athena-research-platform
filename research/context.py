@@ -57,7 +57,7 @@ def headlines(start, until, historical):
         seen.add(title)
         yield dict(id=sha256(title.encode()).hexdigest(), published=item["published_at"],
                    title=item["title"], publisher=item["publisher"], url=item["link"] or None,
-                   score=item["score"])
+                   summary=item.get("summary"), score=item["score"])
 
 
 def collect(start, until, historical=False, previous=None):

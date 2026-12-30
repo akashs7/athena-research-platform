@@ -1,4 +1,4 @@
-"""FinBERT inference on exact titles in the validator and offline study only."""
+"""FinBERT inference for headlines and separately archived publisher content."""
 import os
 from hashlib import sha256
 from pathlib import Path
@@ -24,6 +24,29 @@ class FinBERT:
         self.labels = {v.lower(): k for k, v in self.model.config.id2label.items()}
         if set(self.labels) != {"positive", "negative", "neutral"}:
             raise ValueError("Unexpected FinBERT labels")
+
+    def passages(self, text):
+        """Split each paragraph into non-overlapping token windows without truncation."""
+        import torch
+        if self.model is None:
+            self._load()
+        width = self.model.config.max_position_embeddings - self.tokenizer.num_special_tokens_to_add()
+        chunks = []
+        for paragraph, line in enumerate(text.splitlines()):
+            ids = self.tokenizer.encode(line, add_special_tokens=False, verbose=False)
+            for offset in range(0, len(ids), width):
+                chunks.append((paragraph, offset, ids[offset:offset+width]))
+        results = []
+        with torch.inference_mode():
+            for i in range(0, len(chunks), 8):
+                batch = chunks[i:i+8]
+                inputs = self.tokenizer.pad([{"input_ids": self.tokenizer.build_inputs_with_special_tokens(ids)}
+                                             for _, _, ids in batch], return_tensors="pt")
+                probabilities = self.model(**inputs).logits.softmax(-1).tolist()
+                for (paragraph, offset, ids), values in zip(batch, probabilities, strict=True):
+                    results.append(dict(paragraph=paragraph, offset=offset, tokens=len(ids),
+                        score=values[self.labels["positive"]] - values[self.labels["negative"]]))
+        return results
 
     def score(self, titles):
         unseen = list(dict.fromkeys(t for t in titles if t not in self.cache))

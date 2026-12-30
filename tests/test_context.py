@@ -145,6 +145,7 @@ def test_full_news_object_and_point_in_time_capture(monkeypatch, market, tmp_pat
     monkeypatch.setattr(context, "previous_close", lambda *a: None)
     payload = b"""<rss><channel><item><title>NIFTY Gains &amp; Rallies - Example</title>
     <source>Example</source><link>https://news.google.com/articles/abc</link>
+    <description>Original RSS summary</description>
     <pubDate>Tue, 29 Dec 2026 03:00:00 GMT</pubDate></item>
     <item><title>NIFTY later</title><pubDate>Tue, 29 Dec 2026 03:46:00 GMT</pubDate></item>
     </channel></rss>"""
@@ -165,6 +166,7 @@ def test_full_news_object_and_point_in_time_capture(monkeypatch, market, tmp_pat
         assert stored.finbert_at(START) is None
         assert stored.finbert_at(completed)["scaled"] == pytest.approx(-.25)
         assert item["title"] == "NIFTY Gains & Rallies - Example"
+        assert item["summary"] == "Original RSS summary"
         assert item["publisher"] == "Example" and item["url"] == "https://news.google.com/articles/abc"
         assert item["published"] == "2026-12-29T03:00:00+00:00"
         assert item["score"] == SentimentIntensityAnalyzer().polarity_scores(item["title"])["compound"]

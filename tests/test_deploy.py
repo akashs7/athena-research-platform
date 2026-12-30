@@ -21,13 +21,15 @@ def deploy(monkeypatch):
 def test_package(deploy):
     with tarfile.open(fileobj=io.BytesIO(deploy.bundle())) as tar:
         names = set(tar.getnames())
+        assert {"worker/src/research/articles.py", "worker/src/research/article_study.py",
+                "worker/src/research/tuning.py"} <= names
         assert {"recorder/src/scripts/indmoney_service.py", "recorder/src/data_platform/indmoney.py",
                 "worker/src/paper/cross_broker.py"} <= names
         assert not any("credentials.json" in n or "/private/" in n for n in names)
         for prefix in ("worker/src/", "monitor/src/runtime/"):
             assert prefix+"research/context.py" in names
             assert prefix+"data_platform/sentiment_client.py" in names
-        assert {"monitor/src/studio.js", "monitor/src/favicon.svg"} <= names
+        assert {"monitor/src/studio.js", "monitor/src/charts.js", "monitor/src/favicon.svg"} <= names
         assert {"worker/src/paper/validation.py", "worker/src/paper/operations.py", "worker/src/research/quotes.py",
                 "monitor/src/runtime/research/explorer.py", "monitor/src/runtime/research/quotes.py", "recorder/src/config/sessions.json",
                 "recorder/src/scripts/recorder_service.py", "rollout.sh"} <= names

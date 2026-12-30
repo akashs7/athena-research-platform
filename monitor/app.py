@@ -33,6 +33,11 @@ def studio():
     return FileResponse("studio.js", media_type="text/javascript")
 
 
+@app.get("/charts.js")
+def charts():
+    return FileResponse("charts.js", media_type="text/javascript")
+
+
 @app.get("/")
 def home():
     return FileResponse("index.html", headers={"Cache-Control": "no-store"})
@@ -135,7 +140,8 @@ def session(day: date | None = None):
         try:
             with db.cursor() as cur:
                 cur.execute("""SELECT date_trunc('minute',observed_at), count(*),
-                    (array_agg(price ORDER BY observed_at DESC))[1], max(event_at)
+                    (array_agg(price ORDER BY observed_at DESC, id DESC))[1], max(event_at),
+                    (array_agg(price ORDER BY observed_at, id))[1], max(price), min(price)
                     FROM index_samples WHERE observed_at >= %s AND observed_at < %s
                     AND NOT simulated AND source='groww' GROUP BY 1 ORDER BY 1""", (start,end))
                 series = cur.fetchall()
@@ -171,6 +177,8 @@ def session(day: date | None = None):
                 observing_close=end <= now < stop,
                 ticks=sum(r[1] for r in series), samples=rows[0][-1] if rows else 0,
                 points=[[r[0],r[2]] for r in series], latest=series[-1][3] if series else None,
+                candles=[dict(at=r[0], open=r[4], high=r[5], low=r[6], close=r[2],
+                              samples=r[1]) for r in series],
                 quotes=quotes)
 
 

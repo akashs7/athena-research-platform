@@ -35,14 +35,21 @@ class Comparison:
             self.times.append(utc(received))
             self.samples.append(snapshot)
 
+    def nearest(self, seen, cutoff=None):
+        i = bisect_left(self.times, seen)
+        nearest = min((j for j in (i-1, i) if 0 <= j < len(self.times)
+                       and (cutoff is None or self.times[j] <= cutoff)),
+                      key=lambda j: abs(self.times[j]-seen), default=None)
+        if nearest is None or abs((self.times[nearest]-seen).total_seconds()) > MAX_SKEW:
+            return None
+        return nearest
+
     def compare(self, seen, price, key=None, tick=0):
         option = key is not None
         counts = self.options if option else self.index
         counts["eligible"] += 1
-        i = bisect_left(self.times, seen)
-        nearest = min((j for j in (i-1, i) if 0 <= j < len(self.times)),
-                      key=lambda j: abs(self.times[j]-seen), default=None)
-        if nearest is None or abs((self.times[nearest]-seen).total_seconds()) > MAX_SKEW:
+        nearest = self.nearest(seen)
+        if nearest is None:
             counts["missing_time"] += 1
             return
         sample = self.samples[nearest]
