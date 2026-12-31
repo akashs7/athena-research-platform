@@ -20,7 +20,11 @@ def option_flags(pair, reference, tick):
     """Compare each side and twice the midpoint without fractional paise."""
     bid, ask = map(paise, pair)
     ref_bid, ref_ask = map(paise, reference)
-    floor = MIN_TICKS * paise(tick)
+    return paise_flags(bid, ask, ref_bid, ref_ask, paise(tick))
+
+
+def paise_flags(bid, ask, ref_bid, ref_ask, tick):
+    floor = MIN_TICKS * tick
     if not (0 < bid <= ask and 0 < ref_bid <= ref_ask and floor > 0):
         raise ValueError("Invalid option book")
 

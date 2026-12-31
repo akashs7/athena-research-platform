@@ -106,6 +106,67 @@ def test_completed_minutes_and_healthy_session(engine):
     assert final["local"]["depth_lag_seconds"]["p95"] == .5
     assert not final["option_prices_independently_verified"]
     assert final["cross_broker"]["state"] == "unavailable"
+    assert r["data_quality"] is None
+    assert final["data_quality"]["grade"] == "B"
+
+
+def test_event_alignment_sizes_stale_and_invalid_updates(engine):
+    from growwapi.groww.proto.proto_parser import StocksSocketResponseProtoDto
+    from data_platform.storage.models import DepthEvent, IndependentDepth
+    from research.session_quality import evaluate
+    from paper.event_quality import grade
+
+    def grow(ms, side="CE"):
+        at = START+timedelta(milliseconds=ms)
+        dto = StocksSocketResponseProtoDto()
+        depth = dto.stocksMarketDepth
+        depth.tsInMillis = int(at.timestamp()*1000)
+        depth.buyBook[1].price, depth.buyBook[1].qty = 99, 65
+        depth.sellBook[1].price, depth.sellBook[1].qty = 100, 130
+        return DepthEvent(symbol="NIFTY"+side, token=side, event_at=at,
+            received_at=at, written_at=at, raw_payload=dto.SerializeToString())
+
+    def other(ms, bid=99, valid=True):
+        at = START+timedelta(milliseconds=ms)
+        data = dict(bids=[dict(price=bid, quantity=130)], asks=[dict(price=99.95, quantity=130)])
+        return IndependentDepth(contract=f"{DAY}/25000/CE/65", token="123",
+            sent_at=at, received_at=at, written_at=at,
+            raw_payload=json.dumps(dict(data=data)).encode() if valid else b"bad")
+
+    with Session(engine) as session:
+        session.add_all([grow(50), other(100), grow(100), grow(150, "PE"),
+                         grow(1600), grow(1601), other(2000, bid=97), grow(2200),
+                         other(2250, valid=False), grow(2300), grow(120000)])
+        session.commit()
+        result = evaluate(session, DAY, CAL)
+    e = result["event_comparison"]
+    assert e["groww"] == 7 and e["indmoney"] == 3
+    assert e["invalid_indmoney"] == 1 and e["missing"] == 3 and e["stale"] == 1
+    assert e["matched"] == e["bid_size_diff"] == e["spread_diff"] == 3
+    assert e["ask_size_diff"] == e["ask_outside"] == 0
+    assert e["liquid_agreement"] == 2 and e["either_outside"] == 1
+    assert e["receipt_gap_ms"][250] == dict(matched=1, outside=1)
+    assert e["minute_coverage"] == .5 and e["mean_spread_gap_paise"] == 205/3
+    report = rc.reconcile(engine, DAY, CAL, END, REPLAY)
+    assert report["event_comparison"] == e and result["data_quality"] == report["data_quality"]
+    local = report["local"]
+    assert e["paired_minutes"] == 0
+    with Session(engine) as session:
+        session.execute(DepthEvent.__table__.delete())
+        session.execute(IndependentDepth.__table__.delete())
+        for ms in (500, 60500):
+            for side in ("CE", "PE"):
+                packet = other(ms-50)
+                packet.contract = f"{DAY}/25000/{side}/65"
+                session.add_all([packet, grow(ms, side)])
+        session.commit()
+        clean = evaluate(session, DAY, CAL)["event_comparison"]
+    assert clean["paired_minutes"] == 2 and clean["paired_coverage"] == 1
+    poll = dict(state="within_tolerance")
+    assert grade(local, poll, clean)["grade"] == "A"
+    assert grade(local, poll, e)["grade"] == "B"
+    assert grade(dict(local, depth_runtime_missing=1), poll, clean)["grade"] == "C"
+    assert grade(dict(local, index_samples=0), poll, clean)["grade"] == "D"
 
 
 def test_missing_data_and_mismatch(engine, monkeypatch):

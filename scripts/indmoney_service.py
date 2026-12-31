@@ -1,5 +1,7 @@
 """Independent NIFTY sampling process. No Groww credentials or trading access required."""
 import json
+import os
+from contextlib import nullcontext
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -8,7 +10,8 @@ from sqlalchemy import create_engine, insert, select
 from sqlalchemy.engine import URL
 
 from data_platform.indmoney import Client, LoginRejected, normalize
-from data_platform.storage.models import BrokerSnapshot, InstrumentVersion, QuoteSample
+from data_platform.storage.models import BrokerSnapshot, InstrumentVersion, QuoteSample, IndependentDepth
+from data_platform.storage.indmoney_events import IndependentStream
 from research.quotes import contract_key
 from research.replay import IST, UTC, session_bounds
 
@@ -37,7 +40,7 @@ def include_recorded(engine, master, selected, since, until):
                 selected[key] = master[key]["code"]
 
 
-def capture(engine, client, day, start, end):
+def capture(engine, client, day, start, end, stream=None):
     master = client.master()
     expiry = min(v["expiry"] for v in master.values() if v["expiry"] >= day)
     front = {k: v for k, v in master.items() if v["expiry"] == expiry}
@@ -46,6 +49,8 @@ def capture(engine, client, day, start, end):
     if datetime.now(UTC) < start:
         # Seed the subscription only. Pre-open prices never enter the archive.
         extend_selection(front, selected, normalize(client.quotes([]), {})["spot"])
+        if stream:
+            stream.select(selected)
         time.sleep(max(0, (start - datetime.now(UTC)).total_seconds()))
     delay = INTERVAL
     refresh = since = start
@@ -59,6 +64,8 @@ def capture(engine, client, day, start, end):
             except Exception as exc:
                 print("Contract refresh failed", type(exc).__name__)
             refresh = now + timedelta(seconds=30)
+        if stream:
+            stream.select(selected)
         requested = datetime.now(UTC)
         if requested >= end:
             return
@@ -73,6 +80,8 @@ def capture(engine, client, day, start, end):
                     requested_at=requested, observed_at=received, snapshot=snapshot,
                     response=payload))
             extend_selection(front, selected, snapshot["spot"])
+            if stream:
+                stream.select(selected)
             delay = INTERVAL
         except LoginRejected:
             raise
@@ -102,7 +111,15 @@ def run():
                         BrokerSnapshot.__table__.create(engine, checkfirst=True)
                         try:
                             client.login(json.loads(CREDENTIALS.read_bytes()), datetime.now(UTC))
-                            capture(engine, client, day, start, end)
+                            stream = nullcontext()
+                            if os.getenv("INDMONEY_DEPTH", "1") == "1":
+                                try:
+                                    IndependentDepth.__table__.create(engine, checkfirst=True)
+                                    stream = IndependentStream(engine, client.token, start, end)
+                                except Exception as exc:
+                                    print("INDmoney depth unavailable", type(exc).__name__)
+                            with stream as depth:
+                                capture(engine, client, day, start, end, depth)
                         except LoginRejected:
                             blocked = version
                             client = Client()

@@ -31,6 +31,15 @@ const rows=candles.map((c,i)=>({at:c.at,spot:c.close,action:'OBSERVE',failed:[],
  await page.goto('http://localhost/');
  const box=page.locator('#plot .minuteChart'),tip=page.locator('#plot .chartTip');
  await box.waitFor();
+ await page.evaluate(()=>{
+  const source={grade:'B',reasons:['low_event_coverage']};
+  renderEventQuality(source,{matched:12,groww:24,matched_minutes:2,paired_minutes:1,
+   either_outside:3,bid_size_diff:2,ask_size_diff:3,spread_diff:7,mean_spread_gap_paise:5,liquid_agreement:8});
+ });
+ assert.match(await page.locator('#sessionGrade').textContent(),/quality B/);
+ assert.match(await page.locator('#streamDetail').textContent(),/12 of 24/);
+ await page.evaluate(()=>renderEventQuality());
+ assert.match(await page.locator('#sessionGrade').textContent(),/unavailable/);
  await page.click('#day');
  const calendar=page.locator('dialog.sessionCalendar');
  if(process.env.CHART_PREVIEW)await calendar.screenshot({path:process.env.CHART_PREVIEW+'/session-picker.png'});
