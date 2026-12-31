@@ -116,6 +116,9 @@ def test_snapshot_uses_completed_minutes_only():
              finbert=dict(status="ok", revision=REVISION),
              news=[dict(published=now.isoformat(), score=.95, finbert_score=-.6)]))
         before = w.snapshot(session, START, now, True)
+        technical = session.info["signal"]["technical"]
+        assert len(technical) == 8 and technical["orb_15"] > 0
+        assert not set(technical).intersection(session.info["signal"]["contributions"])
         assert session.info["signal"]["contributions"]["news_sentiment"] == pytest.approx(-.6/12)
         assert session.info["visible"]["finbert"] == now.isoformat()
         from paper.replay import frames

@@ -225,6 +225,15 @@ To preview locally, run `python infra/deploy.py` from an activated environment. 
 
 ## Next acceptance checks
 
+The [ML training plan](docs/DELIVERY_PLAN.md#signal-weight-experiments-and-ml-training)
+starts the first signal-weight comparison after 30 recorded sessions and
+separates laptop training from home-server paper evaluation.
+See [ML dataset export and score units](docs/ML_DATASET.md) for the Parquet
+schema, eligibility rules and ridge scaling change.
+The v2 export adds eight price-based research indicators, including volatility,
+directional movement and the opening range breakout. Compare them against
+NIFTY in the Signals replay charts.
+
 **P0 is [data capture and model accuracy](docs/DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy).**
 Verify market and headline capture, archive permitted article content, and
 test whether it improves 60- and 120-minute NIFTY forecasts over headline-only

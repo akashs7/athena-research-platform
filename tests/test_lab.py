@@ -46,6 +46,8 @@ def test_variants_share_inputs_but_keep_independent_orders():
     assert minute["books"]["CE"]["spread"] == 50
     assert minute["inputs"]["raw"]["price_vs_vwap"] is None
     assert minute["inputs"]["weights"]["ema_cross"]["weight"] == pytest.approx(1/12)
+    assert minute["inputs"]["raw"]["bb_width"] > 0
+    assert minute["inputs"]["raw"]["di_spread"] == minute["signal"]["technical"]["di_spread"]
     assert minute["signal"]["score"] == baseline["decisions"][50]["score"]
 
 

@@ -2,9 +2,9 @@
 indicator (`research.indicators`) into one bounded composite score using the
 latest weights fitted by `research.tuning.retrain_weights()`.
 
-Score is in [-1, 1] (via tanh of the weighted sum): positive = bullish,
-negative = bearish, magnitude = conviction. Weights are never hand-picked --
-see `research.tuning` for how they're learned from realized forward returns.
+New ridge fits store coefficients in units of training return RMS. Apply
+tanh once to the weighted sum. The resulting score is not a probability.
+Legacy snapshots and the equal-weight fallback retain their original scale.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from config.settings import settings
 from data_platform.storage.models import FeatureVector, ModelWeightSnapshot
-from research.indicators import extract_raw, indicators
+from research.indicators import RESEARCH_TECHNICAL, extract_raw, indicators
 
 
 @dataclass(frozen=True)
@@ -88,7 +88,7 @@ class SignalModel:
     def _default(cls, symbol: str) -> "SignalModel":
         """Equal-weight, unstandardized fallback used only until the first
         retrain has happened for this symbol."""
-        all_indicators = indicators()
+        all_indicators = [i for i in indicators() if i.name not in RESEARCH_TECHNICAL]
         n = len(all_indicators)
         weights = {
             ind.name: IndicatorWeight(weight=(1.0 / n if n else 0.0), mean=0.0, std=1.0) for ind in all_indicators

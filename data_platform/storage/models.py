@@ -74,6 +74,7 @@ class FeatureVector(Base):
     macd_signal: Mapped[float | None] = mapped_column(Float, nullable=True)
     atr: Mapped[float | None] = mapped_column(Float, nullable=True)
     adx: Mapped[float | None] = mapped_column(Float, nullable=True)
+    research_technical: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     pcr: Mapped[float | None] = mapped_column(Float, nullable=True)
     oi_change: Mapped[float | None] = mapped_column(Float, nullable=True)

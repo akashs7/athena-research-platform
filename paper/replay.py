@@ -72,7 +72,7 @@ def frames(session, day, calendar, source, simulated, spread, clock=None, *, vis
         if validation is not None:
             indices = (t for t in indices if validation.tick(t, now))
         spot, score, books = inputs(session, now, decide, indices, quotes_at, simulated,
-                                    validation=validation)
+                                    validation=validation, session_start=start)
         session.info.pop("finbert", None)
         check = assess(now, spot, books, session.info["ticks"], spread)
         yield now, decide, spot, score, books, check

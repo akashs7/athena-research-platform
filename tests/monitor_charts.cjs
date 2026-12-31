@@ -94,13 +94,23 @@ const rows=candles.map((c,i)=>({at:c.at,spot:c.close,action:'OBSERVE',failed:[],
  assert.match(await page.locator('#termMeaning').innerText(),/Exponential Moving Average/);
  await page.selectOption('#explainKey','spread');
  assert.match(await page.locator('#termExample').innerText(),/32.50/);
+ await page.selectOption('#explainKey','orb_15');
+ assert.match(await page.locator('#termMeaning').innerText(),/Opening Range Breakout/);
+ assert.match(await page.locator('#termExample').innerText(),/Research indicator/);
+ await page.evaluate(()=>workerExplanation({mode:'pause',age:2,
+  signal:{technical:Object.fromEntries(Object.keys(researchSignals).map(k=>[k,.12]))}},{}));
+ await page.locator('#researchReadings summary').click();
+ assert.equal(await page.locator('#technicalValues .valueRow').count(),8);
+ await page.locator('#researchReadings summary').click();
  await page.locator('#forwardPlot canvas').hover();
  assert.match(await page.locator('#forwardPlot .chartTip').innerText(),/Score/);
  await page.evaluate(rows=>{
   const timeline=rows.map((r,i)=>({...r,signal:{ema20:r.spot,ema50:r.spot-i,rsi:42,adx:26,finbert:{scaled:.12}},
-    inputs:{atr:23,macd:3,macd_signal:2}}));
-  for(const key of ['ema','rsi','macd','atr','adx','news']){
+    inputs:{atr:23,macd:3,macd_signal:2,raw:Object.fromEntries(Object.keys(researchSignals).map(k=>[k,i*.01]))}}));
+  if(Object.keys(researchSignals).length!==8)throw Error('Expected eight research indicators');
+  for(const key of ['ema','rsi','macd','atr','adx','news',...Object.keys(researchSignals)]){
    document.querySelector('#trailMetric').value=key;
+   if(document.querySelector('#trailMetric').value!==key)throw Error('Missing selector '+key);
    plotMarket({timeline},20,{decisions:rows},.6,false);
    if(document.querySelectorAll('#priceTrail svg').length!==3)throw Error('Missing replay plot '+key);
   }

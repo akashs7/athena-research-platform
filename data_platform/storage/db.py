@@ -40,6 +40,7 @@ def _ensure_feature_vector_columns() -> None:
     additions = {
         "news_sentiment": "FLOAT",
         "news_volume": "FLOAT",
+        "research_technical": "JSON",
     }
     with engine.begin() as connection:
         for column, sql_type in additions.items():

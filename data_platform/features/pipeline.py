@@ -10,7 +10,7 @@ train/serve skew and look-ahead bias.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 from sqlalchemy import select
@@ -24,7 +24,8 @@ from data_platform.storage.models import Candle, FeatureVector
 def _load_recent_candles(session: Session, symbol: str, interval_minutes: int, lookback: int = 300) -> pd.DataFrame:
     stmt = (
         select(Candle)
-        .where(Candle.symbol == symbol, Candle.interval_minutes == interval_minutes)
+        .where(Candle.symbol == symbol, Candle.interval_minutes == interval_minutes,
+               Candle.ts <= datetime.now(timezone.utc)-timedelta(minutes=interval_minutes))
         .order_by(Candle.ts.desc())
         .limit(lookback)
     )
@@ -52,7 +53,7 @@ def compute_feature_vector(
     """Builds and persists one FeatureVector row using only candles already
     in the store (i.e. ts <= now). Returns None if there's no candle data yet.
     """
-    df = _load_recent_candles(session, symbol, interval_minutes=1)
+    df = _load_recent_candles(session, symbol, interval_minutes=1, lookback=400)
     if df.empty:
         return None
 
@@ -89,9 +90,31 @@ def _safe_float(value) -> float | None:
     return float(value)
 
 
-def technical_vector(df, symbol, observed_at, **context):
+def opening_range(bars, start):
+    """Require all 15 opening minutes, including the end of each sampled bar."""
+    if len(bars) < 15 or start is None:
+        return None
+    for i, bar in enumerate(bars[:15]):
+        if (bar["ts"] != start+timedelta(minutes=i)
+                or not 0 < bar["low"] <= bar["close"] <= bar["high"]
+                or ("event" in bar and bar["event"].second < 50)):
+            return None
+    return min(b["low"] for b in bars[:15]), max(b["high"] for b in bars[:15])
+
+
+def technical_vector(df, symbol, observed_at, *, session_start=None, opening=None, **context):
     """Compute a transient vector from chronological bars supplied by the caller."""
-    df = df.copy()
+    if session_start is None:
+        # Stored candle times are UTC, including naive timestamps from SQLite.
+        # Worker and replay supply the exact approved open for special sessions.
+        last_ts = pd.Timestamp(df.iloc[-1]["ts"])
+        utc_ts = last_ts.tz_convert("UTC") if last_ts.tzinfo else last_ts
+        session_start = utc_ts.replace(hour=3, minute=45, second=0, microsecond=0)
+        today = df.loc[df["ts"] >= session_start]
+        if len(today) > 15:
+            opening = opening_range(today.iloc[:15].to_dict("records"), session_start)
+    df = df.tail(300).copy()
+    readings = technical.research_readings(df.loc[df["ts"] >= session_start], opening)
     df["ema20"] = technical.ema(df["close"], 20)
     df["ema50"] = technical.ema(df["close"], 50)
     df["rsi"] = technical.rsi(df["close"], 14)
@@ -114,6 +137,7 @@ def technical_vector(df, symbol, observed_at, **context):
         macd_signal=_safe_float(macd_df["signal"].iloc[-1]),
         atr=_safe_float(last["atr"]),
         adx=_safe_float(last["adx"]),
+        research_technical=readings,
         feature_version=settings.feature_version,
         ingested_at=observed_at,
         **context,

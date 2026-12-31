@@ -1,9 +1,20 @@
 // The studio reads replay responses only. Saved experiments never change worker rules.
+const researchSignals = {
+ atr_pct:['ATR %','Average True Range as a percentage of the latest close measures typical movement over 14 minutes. Rising values mean larger swings in either direction.','A 30-point range at 25,000 gives 0.12%. Compare it with earlier readings to judge whether the market is getting more volatile.'],
+ bb_width:['Bollinger width %','Bollinger Band Width measures the distance between bands two standard deviations above and below the 20-minute average, as a percentage of that average.','Narrow bands indicate recent compression. Expansion shows larger moves but cannot tell you their direction.'],
+ bb_percent_b:['Bollinger %B','Bollinger percent B locates the close between the lower band (0) and the upper band (1). The midpoint is 0.5.','A value of 1.1 places the close above the upper band by 10% of the band width. The value is unavailable when both bands coincide.'],
+ roc_10:['10 min ROC %','Rate of Change (ROC) measures the percentage move from the close ten minutes ago. The sign gives direction.','A move from 25,000 to 25,050 is +0.20%. A falling positive reading means the ten-minute gain is shrinking.'],
+ di_spread:['DI spread','Directional Indicator (DI) spread subtracts the negative directional indicator from the positive one over 14 periods. It compares upward and downward changes in the price range.','If +DI is 30 and −DI is 18, the spread is +12. Compare it with ADX to distinguish direction from trend strength.'],
+ efficiency_ratio:['Efficiency ratio','The Kaufman Efficiency Ratio compares the absolute net move with the total distance travelled over ten minutes. It ranges from 0 to 1.','A 20-point net move over 100 points of travel gives 0.20. A steady trend in either direction approaches 1. A completely flat window is undefined.'],
+ orb_15:['Opening breakout %','Opening Range Breakout (ORB) measures how far the close sits outside the first 15 complete minutes of the trading session. Inside the range it reads zero.','A close of 25,050 above an opening high of 25,000 gives +0.20%. A break below the opening low is negative. A missing opening minute leaves a gap.'],
+ realized_vol_30:['30 min volatility %','Realized volatility measures the size of recent moves using the square root of the sum of 30 squared one-minute log returns, expressed as a percentage.','A sharp rally and a sharp sell-off can both raise this reading. It measures the past 30 minutes without annualizing the result.']
+};
 const signalGuide = {
  ema_cross:['EMA spread','An Exponential Moving Average (EMA) gives recent prices more weight. The 20-minute EMA reacts faster than the 50-minute EMA. Their spread is the fast average minus the slow one. A positive gap suggests upward momentum, while a narrowing gap means the two trends are converging.','If EMA 20 is 25,050 and EMA 50 is 25,000, the spread is +50 points. At a close of 25,000 the model input is 50 ÷ 25,000 = 0.002, or 0.20%.'],
  rsi_centered:['RSI momentum','The Relative Strength Index (RSI) compares smoothed gains with losses over 14 periods. It ranges from 0 to 100. Above 50, gains dominate. Below 50, losses dominate.','The input is (RSI − 50) ÷ 50. A reading of 70 gives +0.40. Strong momentum can persist, so 70 alone does not predict a reversal.'],
  macd_hist:['MACD histogram','Moving Average Convergence Divergence (MACD) subtracts the 26-period EMA from the 12-period EMA. Its signal line is a 9-period EMA of that difference. The histogram shows how far MACD is above or below its signal line.','A positive but shrinking histogram suggests upward momentum is weakening. The model divides the histogram by the 14-period Average True Range to account for volatility.'],
  adx_strength:['ADX strength','The Average Directional Index (ADX) measures trend strength over 14 periods. A rising reading can accompany either a rally or a sell-off.','The model divides ADX by 100. At 30, its input is 0.30. Check the EMA spread for direction. A positive ADX weight can lift the score even in a falling market.'],
+ ...researchSignals,
  price_vs_vwap:['VWAP distance','Volume-Weighted Average Price (VWAP) weights each price by traded volume. Positive distance means the current price is above the volume-weighted benchmark.','Input = (price − VWAP) ÷ VWAP. NIFTY index samples lack traded volume.'],
  pcr:['Put/call ratio','Put/Call Ratio (PCR) divides put open interest by call open interest. A ratio above one means more outstanding puts than calls.','Requires the option chain. Open positions can be hedges, so this alone cannot establish direction.'],
  oi_change:['Open interest change','Open Interest (OI) counts outstanding contracts. An increase means more positions remain open.','The input is the change in aggregate open interest divided by one million. It does not identify buyers or sellers.'],
@@ -107,6 +118,8 @@ function workerExplanation(w,r){
   s?.finbert?'FinBERT '+precise(s.finbert.scaled)+' · '+s.finbert.count+' headlines · '+local(s.finbert.observed)+' IST':'',
   w.mode==='pause'?'Orders paused':''].filter(Boolean).join(' · '));
  el('livePlots').hidden=s?.score==null;
+ el('researchReadings').hidden=!s?.technical;
+ if(s?.technical)readings('technicalValues',Object.entries(researchSignals).map(([k,[label]])=>[label,precise(s.technical[k])]));
  if(s?.score==null)return;
  gauge('liveGauge',s.score,r.threshold);
  contributionBars('workerDrivers',Object.entries(s.contributions||{}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])));
@@ -280,7 +293,7 @@ function plotMarket(day,index,result,threshold,ema){
    previous=Number.isFinite(v);
   });
   const line=(value,color,dashed)=>'<path d="M0 '+y(value)+'h1000" stroke="'+color+'" '+(dashed?'stroke-dasharray="7 5"':'')+'/>';
-  const reference=label==='RSI'?50:0;
+  const reference=label==='RSI'?50:label==='Bollinger %B'?0.5:0;
   const guides=isScore?line(threshold,'var(--mint)',true)+line(0,'var(--muted)',false)+line(-threshold,'var(--accent)',true):
    lo<reference&&hi>reference?line(reference,'var(--muted)',true):'';
   const cursor='<path stroke="var(--amber)" stroke-width="2" d="M'+x(index)+' 0v120"/>';
@@ -305,7 +318,7 @@ function plotMarket(day,index,result,threshold,ema){
    case 'macd':return a?.macd!=null&&a.macd_signal!=null?a.macd-a.macd_signal:null;
    case 'atr':return a?.atr;
    case 'news':return s.finbert?.scaled;
-   default:return s[metric.value];
+   default:return researchSignals[metric.value]?a?.raw?.[metric.value]??s.technical?.[metric.value]:s[metric.value];
   }
  });
  draw(metric.selectedOptions[0].textContent,readings,false);
@@ -371,7 +384,7 @@ function showMinute(i){
  put('formula',ema?'EMA uses the sign of EMA 20 minus EMA 50. The other indicators below are shown for context.':score==null?'No completed signal.':
   'Model '+(s.model??'equal weights')+' · Score = tanh(bias '+precise(a.bias)+' + sum of contributions). Each contribution is the standardised input × base weight × multiplier. Standardisation subtracts the training mean and divides by the training standard deviation.');
  el('breakdown').replaceChildren();
- for(const k of editable){
+ for(const k of [...editable,...Object.keys(researchSignals).filter(k=>a.weights?.[k])]){
   const w=a.weights?.[k],raw=a.raw?.[k],multiplier=factors[k]??1;
   const effect=s.contributions?.[k];
   addRow('breakdown',['',precise(raw),precise(w?.std&&raw!=null?(raw-w.mean)/w.std:null),ema?'—':precise(w?.weight),ema?'—':multiplier,
@@ -400,16 +413,18 @@ function initStudio(){
   if(Math.abs(box.top-tipAnchor.top)>2||Math.abs(box.left-tipAnchor.left)>2)el('tip').hidden=true;
  },true);
  const picker=el('explainKey');
+ for(const [k,[label]] of Object.entries(researchSignals))el('trailMetric').add(new Option(label,k));
  for(const [k,[label]] of Object.entries(glossary))picker.add(new Option(label,k));
  picker.onchange=()=>{
   const [title,meaning,example]=glossary[picker.value];
-  put('termTitle',title);put('termMeaning',meaning);put('termExample',example);
+  put('termTitle',title);put('termMeaning',meaning);put('termExample',example+
+   (researchSignals[picker.value]?' Research indicator. The equal-weight score excludes it.':''));
  };
  picker.onchange();
  el('trailMetric').onchange=()=>showMinute(+el('minuteSlider').value);
  for(const [k,[label,description]] of Object.entries(signalGuide)){
   const external=externalKeys.includes(k);
-  const row=document.createElement('p');row.append(indicatorHint(k),' · '+description+(k==='news_sentiment'?'':external?' Optional external input.':editable.includes(k)?'':' Unavailable in index replay.'));
+  const row=document.createElement('p');row.append(indicatorHint(k),' · '+description+(researchSignals[k]?' Available in replay charts.':k==='news_sentiment'?'':external?' Optional external input.':editable.includes(k)?'':' Unavailable in index replay.'));
   el('guide').append(row);
   if(!editable.includes(k)&&!external)continue;
   const field=document.createElement('div'),input=document.createElement('input');

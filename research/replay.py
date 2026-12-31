@@ -108,11 +108,12 @@ def store_index(session, source, observed, spot, *, simulated, start=None, diagn
         session.flush()
 
 
-def signal_at(session, at, bars, simulated):
+def signal_at(session, at, bars, simulated, *, session_start=None, opening=None):
     if len(bars) < 50:
         return None
     news = session.info.get("finbert")
     fv = technical_vector(pd.DataFrame(bars[-300:]), "NIFTY", at,
+                          session_start=session_start, opening=opening,
                           news_sentiment=news["scaled"] if news else None,
                           news_volume=news["count"] if news else None)
     model = SignalModel._default("NIFTY") if simulated else SignalModel.load(session, "NIFTY", as_of=at)
@@ -127,11 +128,13 @@ def signal_at(session, at, bars, simulated):
         if not news or not weight or not weight.weight or not weight.std:
             reason = "Waiting for fresh FinBERT sentiment" if not news else "Model has no active sentiment weight"
             session.info["signal"] = dict(at=at.isoformat(), score=None, bars=len(bars), unavailable=reason,
-                                          ema20=fv.ema20, ema50=fv.ema50, adx=fv.adx, rsi=fv.rsi)
+                                          ema20=fv.ema20, ema50=fv.ema50, adx=fv.adx, rsi=fv.rsi,
+                                          technical=fv.research_technical)
             return None
     result = model.score(fv)
     session.info["signal"] = dict(at=at.isoformat(), score=result.score,
         model=result.snapshot_id, contributions=result.contributions, finbert=news,
+        technical=fv.research_technical,
         rsi=fv.rsi, ema20=fv.ema20, ema50=fv.ema50, adx=fv.adx)
     return result.score
 

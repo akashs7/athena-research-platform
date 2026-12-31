@@ -207,7 +207,10 @@ body:has(dialog[open]){overflow:hidden}
 <div id="signalsPage" hidden>
 <div class="row title"><h1>Signals</h1><a href="#lab">Research Lab →</a></div>
 <section id="liveSignal"><div class="row"><h2>Paper worker</h2><small id="workerSignal">Waiting for telemetry…</small></div>
-<div class="pair" id="livePlots" hidden><div id="liveGauge"></div><div id="workerDrivers"></div></div></section>
+<div class="pair" id="livePlots" hidden><div id="liveGauge"></div><div id="workerDrivers"></div></div>
+<details id="researchReadings" hidden><summary>Technical research indicators</summary>
+<small>Latest completed bars · Excluded from the equal-weight model · A dash means insufficient data</small>
+<div id="technicalValues"></div></details></section>
 <section><div class="row"><h2>Signal and market history</h2><button id="forwardDay" class="sessionPicker" aria-label="Recorded signal session" aria-haspopup="dialog" disabled>Latest session</button></div>
 <p id="forwardStatus" role="status"></p><div id="forwardPlot"></div>
 <small>Recorded worker decisions · Positive scores favour calls, negative scores favour puts. A blank interval means no reading. A score alone does not trigger an order.</small></section>

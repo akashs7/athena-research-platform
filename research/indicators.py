@@ -130,3 +130,17 @@ register_indicator("india_vix", _india_vix, "India VIX (NSE fear gauge)")
 register_indicator("us_vix", _us_vix, "US VIX (CBOE fear gauge)")
 register_indicator("sp500_change_pct", _sp500_change_pct, "S&P 500 overnight session % change (global market sentiment)")
 register_indicator("news_sentiment", _news_sentiment, "Recency-weighted news sentiment in [-1, 1]")
+
+# These features require fitted weights. Never dilute the original fallback.
+RESEARCH_TECHNICAL = {
+    "atr_pct": "Average true range (14) as a percentage of close",
+    "bb_width": "Bollinger band width (20, 2 sigma) as a percentage of the mean",
+    "bb_percent_b": "Position between the lower and upper Bollinger bands",
+    "roc_10": "Ten-minute rate of change in percent",
+    "di_spread": "Positive minus negative directional indicator (14)",
+    "efficiency_ratio": "Kaufman efficiency ratio (10)",
+    "orb_15": "Signed percentage beyond the first 15-minute range",
+    "realized_vol_30": "Root sum of squared 1-minute log returns over 30 minutes, percent",
+}
+for _name, _description in RESEARCH_TECHNICAL.items():
+    register_indicator(_name, lambda fv, k=_name: (fv.research_technical or {}).get(k), _description)
