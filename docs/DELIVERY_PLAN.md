@@ -4,16 +4,80 @@
 
 ## Current priorities · 31 December 2026
 
+**Next release: reliable recordings and a confidence report.** Use the
+[six-phase development roadmap](DEVELOPMENT_ROADMAP.md) for scope, priority
+and estimates (ATH-001 through ATH-112). Use this plan for execution order
+and release checks. Record evidence and blockers in [STATUS.md](STATUS.md).
+
 Paper entries remain paused. The [December 31 deployment](https://github.com/akashs7/athena-research-platform/actions/runs/52920265397)
 stopped at the recording-window guard. Verify production capture after rollout
 of [event reconciliation and grading](https://github.com/akashs7/athena-research-platform/pull/13).
-Prepare the [signal weight experiments](#signal-weight-experiments-and-ml-training) while sessions accumulate.
+Do not publish research weights or change entry thresholds during these experiments.
 
 ### P0 — Data capture and model accuracy
 
-Prioritize reliable NIFTY recordings and news capture together. Use the
-headline-only FinBERT model as the baseline for measuring whether article
-content improves 60- and 120-minute forecasts.
+Run two tracks in parallel: restore independently verified capture and test
+whether the [existing technical models](TECHNICAL_STUDY.md) are more accurate
+when they are more confident. Start recording independent inputs immediately.
+Do not wait for model selection to begin collecting data.
+
+### First 15 items
+
+| Order | ID | Work | Evidence to collect |
+|---:|---|---|---|
+| 1 | ATH-006 | Resolve feed failures | Recovery on a later session and independent price checks |
+| 2 | ATH-001 | Save out-of-sample probabilities | Probabilities linked to prediction time and training cutoff |
+| 3 | ATH-002 | Compare confidence and accuracy | Accuracy, coverage and session counts by band |
+| 4 | ATH-005 | Audit excluded dates | Reasons and selection impact for all 68 dates |
+| 5 | ATH-031 | Standardize timestamps | Distinct event, observation and availability times |
+| 6 | ATH-014 | Record NIFTY futures | Volume, OI and contract coverage |
+| 7 | ATH-015 | Record India VIX | Historical and live data quality |
+| 8 | ATH-016 | Extend option chain capture | Near-ATM strike and expiry coverage |
+| 9 | ATH-018 | Record NIFTY constituents | One-minute coverage by dated membership |
+| 10 | ATH-003 | Calibrate probabilities | Raw versus calibrated results on later sessions |
+| 11 | ATH-004 | Extend evaluation metrics | Brier score, log loss, ROC-AUC and reliability diagrams |
+| 12 | ATH-007 | Add neutral labels | Three-class versus binary comparison |
+| 13 | ATH-008 | Add triple-barrier labels | First-hit outcomes and ambiguous cases |
+| 14 | ATH-011 | Test for leakage | Past decisions unchanged by future data |
+| 15 | ATH-012 | Add multi-timeframe features | Completed bars only, compared against the baseline |
+
+The queue is not a dependency chain. Enforce isolation (ATH-071), experiment
+tracking (ATH-010) and leakage checks from the first run. Require point-in-time
+joins and quality checks (ATH-032/033) before evaluating combined sources.
+
+### Sprint sequence
+
+| Sprint | Focus | Deliverable |
+|---:|---|---|
+| 1 | Confidence and integrity | Confidence report, exclusion audit and feed verification status |
+| 2 | Prediction targets | Neutral, triple-barrier and movement-size comparison |
+| 3 | Market data | Validated futures, VIX, options and constituent datasets collected since sprint 1 |
+| 4 | Feature engineering | Point-in-time dataset and incremental contribution by feature group |
+| 5 | Forecast models | Matched LightGBM, CatBoost, volatility, quantile and baseline comparisons |
+| 6 | Opportunity selection | Out-of-sample meta-labels, net expectancy and explicit abstention |
+| 7 | Execution validation | Cost-adjusted option replay with realistic fills and capital limits |
+| 8 | Shadow deployment | Versioned forward predictions, monitoring and baseline parity checks |
+| 9 | Multi-instrument research | Independent BANKNIFTY evaluation without changing the NIFTY baseline |
+| 10 | Operational validation | Forward paper review, stress tests and recovery evidence |
+
+**First decision:** report whether confidence improves accuracy at useful
+coverage, whether movement labels help and whether exclusions bias the sample.
+A negative or inconclusive result is valid. Preserve the 30 reserved technical
+sessions until selection rules are frozen. Follow the [promotion criteria](DEVELOPMENT_ROADMAP.md#evidence-for-the-promotion-review)
+before any candidate progresses beyond isolated evaluation. Sprint numbers
+do not replace the [release milestones](#milestone-sequence) or shorten the
+forward observation period.
+
+**Effort allocation:** data acquisition and quality 25%, feature engineering
+20%, targets and models 20%, statistical validation 15%, execution and risk
+15%, monitoring 5%. Defer deep learning, reinforcement learning, large tuning
+sweeps, GPU or distributed infrastructure, extra broker integrations and major
+dashboard redesigns until justified by evidence. Live trading is outside v1.
+
+### P2 — Article sentiment research (ATH-029)
+
+Maintain existing capture. After structured market inputs have been evaluated,
+use headline-only FinBERT as the control for the article-content comparison.
 
 #### Capture news as it becomes available
 
@@ -39,7 +103,7 @@ on held-out sessions. Record whether any accuracy gain persists after accounting
 for capture delays, coverage and trading costs. Keep headline-only scoring in
 place if the evidence is inconclusive.
 
-#### Market capture and validation
+### P0 — Market capture and validation (ATH-006)
 
 - [x] Compare recorded worker observations with deterministic replay. December 29 and 30 had zero differences.
 - [x] Verify a separate post-close observation against NSE on December 29.

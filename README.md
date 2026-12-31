@@ -246,10 +246,12 @@ The final 30 sessions remain reserved.
 
 [XGBoost report · Expanding walk-forward · 49.76% accuracy at 90 minutes](reports/2026-12-31-xgboost-expanding-walk-forward-90m-49.76pct.md)
 
-**P0 is [data capture and model accuracy](docs/DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy).**
-Verify market and headline capture, archive permitted article content, and
-test whether it improves 60- and 120-minute NIFTY forecasts over headline-only
-FinBERT.
+**Start with [feed reliability and model confidence](docs/DELIVERY_PLAN.md#first-15-items).**
+Audit excluded sessions and test whether higher-confidence predictions are
+more accurate. Record futures, India VIX, option chains and constituents in
+parallel. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md) for all
+six phases and the [sprint sequence](docs/DELIVERY_PLAN.md#sprint-sequence)
+for delivery order.
 
 1. Confirm startup timing, first usable option pair and full-session replay agreement without a mid-session rollout.
 2. Review closing observations and independently verify option prices, sizes and contract terms before enabling paper entries.
