@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from data_platform.storage.models import IndexSample, InstrumentVersion, QuoteSample
 from paper.broker import Book, Rules, paise
 from paper.cross_broker import Comparison
+from paper.event_quality import event_report, grade
 from research.quotes import contract_key
 from paper.readiness import paired_books
 from research.replay import IST, MINUTE, UTC, quality, session_bounds, utc
@@ -268,6 +269,8 @@ def reconcile(market, day, calendar, now, replay=None):
         comparison_feed = Comparison(session, start, end)
         local, prices = scan(session, start, end, bars, comparison_feed)
         cross = comparison_feed.report()
+        stream = event_report(session, start, end) if now >= stop else dict(state="pending")
+        quality_grade = grade(local, cross, stream, MIN_COVERAGE) if now >= stop else None
         if stop > close and now >= stop:
             auction = closing_observations(session, close, stop)
     deviations = []
@@ -339,6 +342,7 @@ def reconcile(market, day, calendar, now, replay=None):
     return dict(day=day, generated_at=now.isoformat(), through_exclusive_ist=label(end),
                 status=status, flags=flags, local=local, minute_reference=comparison,
                 closing_observations=auction, cross_broker=cross,
+                event_comparison=stream, data_quality=quality_grade,
                 daily_reference=dict(source="NSE NIFTY 50 daily index report", error=daily_error,
                                      retrieved_at=fetched, review_fields=differences,
                                      ohlc=daily, sampled_minus_official_points=daily_delta),

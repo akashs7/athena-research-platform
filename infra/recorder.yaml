@@ -4,6 +4,8 @@ services:
     image: athena-recorder-recorder:latest
     pull_policy: never
     entrypoint: ["python","-u","-m","scripts.indmoney_service"]
+    environment:
+      INDMONEY_DEPTH: "${INDMONEY_DEPTH:-1}"
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]

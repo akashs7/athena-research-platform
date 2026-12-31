@@ -135,7 +135,7 @@ duration per batch including slow requests, and absolute receipt gap per matched
 poll. Price percentages use matched books only. The
 [INDmoney WebSocket](https://api-docs.indstocks.com/Websockets/) supports depth
 subscriptions. Its send time and last-trade time cannot establish when the best
-bid or ask changed. The recorder continues to use full HTTP quotes.
+bid or ask changed. Full HTTP quotes continue independently of the socket.
 
 Migration 0006 adds `groww_depth_events`. During regular hours the recorder
 queues Groww protobuf bytes and SDK callback arrival times. A separate writer
@@ -153,6 +153,58 @@ uses archived polling snapshots and the existing model context. It counts
 book observations across steps, so a book can recur. Compare ready scored
 minutes before interpreting completed trades. Open exposure leaves net
 performance undefined. No settings are applied to the worker.
+
+## Event comparison and session grades
+
+The INDmoney recorder uses its existing daily token for the price WebSocket.
+It subscribes to five levels of depth on the selected NFO option tokens.
+The independent index remains on HTTP. No additional credential is needed.
+Set `INDMONEY_DEPTH=0` in the recorder Compose environment before recreation
+to run HTTP only. The socket reconnects and resubscribes after disconnects
+or 60 seconds without depth. A 401 or 403 handshake ends socket retries for
+that capture. The HTTP loop continues. Check `indmoney_depth` log counts for
+saved, dropped, failed and undated messages. Confirm receipt counts rather
+than relying on the subscription request log.
+
+Migration 0007 adds `indmoney_depth_events`. The recorder also creates the
+table on startup of a scheduled capture if absent. Each mapped depth packet
+preserves its original bytes, instrument token, canonical contract key, broker
+send time, local receipt and pre-insert time. Inspect volume after deployment.
+
+The closing report merges the two streams by local receipt time. Each Groww
+callback uses the latest INDmoney depth already received for that exact
+expiry, strike, option side and lot. The same independent observation can
+match multiple updates. A malformed book clears the previous quote. Groww
+event age is capped at ten seconds. The INDmoney send time must be within
+1.5 seconds of the Groww callback. Both source clocks must fall between the
+session open and their respective receipts. Differences can include clock
+skew, queueing and broker publishing cadence.
+
+`event_comparison` includes bid and ask tolerance failures, exact quantity
+differences, spread differences and the mean absolute spread gap across
+matches in paise. The receipt-gap buckets have inclusive upper limits of
+100, 250, 500, 1000 and 1500 ms. Each example contains best bid and ask in
+paise followed by the two quantities. Liquid agreement requires prices
+within tolerance, at least one lot on each side and both spreads inside
+the worker limit. A paired minute has such evidence for a call and put at
+the same strike, expiry and lot during that minute. This does not imply
+simultaneous execution.
+
+The daily view displays `data_quality` after close. The following initial
+research rules apply in descending order of severity.
+
+| Grade | Interpretation |
+|---|---|
+| D | No usable index samples or no liquid paired batches |
+| C | Local issues, gaps over six seconds, missing minutes, missing runtime depth or pending contracts |
+| B | Local checks passed but independent polling or stream evidence is missing, insufficient or divergent |
+| A | Poll comparison within tolerance, no invalid or divergent matched events, and at least 95% event, minute and liquid pair coverage |
+
+Grades describe the capture. Trading controls, replay eligibility and model
+weights are unchanged. Older sessions without stream evidence cannot earn A.
+For multiple completed dates, run `python -m research.session_quality 2026-12-28 2026-12-29`
+in the validation container. It reads the market archive and prints one JSON
+record per date without rewriting historical reports.
 
 ## News and market context
 

@@ -238,6 +238,18 @@ class DepthEvent(Base):
     raw_payload: Mapped[bytes] = mapped_column(LargeBinary)
 
 
+class IndependentDepth(Base):
+    """An independent stream message. sent_at is the broker's send clock."""
+    __tablename__ = "indmoney_depth_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(32))
+    contract: Mapped[str] = mapped_column(String(96))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    written_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    raw_payload: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class BrokerSnapshot(Base):
     """One independent request. Receipt time is not an exchange timestamp."""
     __tablename__ = "broker_snapshots"

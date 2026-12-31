@@ -64,12 +64,16 @@ options in a separate container. It stores full quote responses and normalized
 prices in PostgreSQL. [Reconciliation](paper/cross_broker.py) compares the index
 and option bids, asks and midpoints with Groww. Operations charts show five-minute
 timing and divergence trends. The Groww recorder archives raw depth callbacks in
-`groww_depth_events` alongside the existing three-second snapshots.
+`groww_depth_events` alongside the existing three-second snapshots. The independent
+recorder stores option depth messages in `indmoney_depth_events`. The closing
+report compares prices, quantities and spreads and assigns a capture grade.
 These checks use receipt times. They never supply prices to the paper worker or
 enable trading. See [setup and diagnostics](docs/OPERATIONS.md#indmoney-recording).
 
 Run `python -m research.freshness YYYY-MM-DD` against a completed market session
 to compare paper outcomes at five quote-age limits with independent verification.
+Use `python -m research.session_quality YYYY-MM-DD` to grade archived sessions
+without fetching external data. See [how grades work](docs/OPERATIONS.md#event-comparison-and-session-grades).
 
 ## Closing index reconciliation
 

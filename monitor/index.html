@@ -391,6 +391,7 @@ body:has(dialog[open]){overflow:hidden}
 <section><h3>Closing observation</h3><p id="auctionStatus"></p><small id="auctionCoverage"></small></section>
 </div>
 <section><h3>Groww and INDmoney</h3><p id="brokerSummary"></p><small id="brokerDetail"></small>
+<p id="sessionGrade"></p><small id="streamDetail"></small>
 <details id="brokerOutliers" hidden><summary>Price differences outside tolerance</summary>
 <div class="scroll"><table><thead><tr><th>Contract</th><th>Groww IST</th><th>INDmoney IST</th><th>Groww</th><th>INDmoney</th><th>Difference</th><th>Tolerance</th></tr></thead>
 <tbody id="brokerRows"></tbody></table></div>
@@ -493,6 +494,19 @@ const reportReasons={
  insufficient_minute_reference:'Insufficient Yahoo Finance coverage',daily_reference_unavailable:'NSE daily figures unavailable',
  replay_review:'Replay or worker checks need review'
 };
+function renderEventQuality(grade,stream){
+ const grades={A:'Independent checks passed',B:'Review independent evidence',C:'Local feed issues',D:'Missing index or paired options'};
+ put('sessionGrade',grade?'Capture quality '+grade.grade+' · '+grades[grade.grade]+
+   (grade.reasons.length?' · '+grade.reasons.map(x=>x.replaceAll('_',' ')).join(', '):''):'Capture grade unavailable');
+ put('streamDetail',stream?.matched?[
+   fmt(stream.matched)+' of '+fmt(stream.groww)+' Groww updates matched to prior INDmoney depth',
+   fmt(stream.matched_minutes)+' matched minutes',fmt(stream.paired_minutes)+' minutes with call and put coverage',
+   fmt(stream.either_outside)+' outside price tolerance',
+   'Size differences at bid '+fmt(stream.bid_size_diff)+' and ask '+fmt(stream.ask_size_diff),
+   fmt(stream.spread_diff)+' spread differences (mean absolute gap '+fmt(stream.mean_spread_gap_paise)+' paise)',
+   fmt(stream.liquid_agreement)+' within tolerance with one lot on both sides and acceptable spreads'
+ ].join(' · '):'No matched depth events for this report.');
+}
 function showDailyReport(data){
  const r=data.reconciliation,q=r.local,m=r.minute_reference,n=r.daily_reference;
  const pct=(a,b)=>b?(100*a/b).toFixed(2)+'%':'—';
@@ -510,6 +524,7 @@ function showDailyReport(data){
  put('reportFlags',r.flags.map(k=>reportReasons[k]||k).join(' · '));
  const ranges=q.tick_ranges,auction=r.closing_observations;
  const cross=r.cross_broker;
+ renderEventQuality(r.data_quality,r.event_comparison);
  const states={divergent:'Differences detected',incomplete:'Partial coverage',within_tolerance:'Within tolerance',unavailable:'No comparable snapshots'};
  put('brokerSummary',cross?states[cross.state]:'Independent comparison unavailable');
  const coverage=(label,x)=>label+' '+fmt(x.matched)+' / '+fmt(x.eligible)+' matched, '+fmt(x.outside)+' outside tolerance';

@@ -1,5 +1,6 @@
 # Dependencies shared by the offline test suite and full development setup.
 growwapi==1.5.0
+websockets>=15,<18
 pyotp
 pandas
 numpy
