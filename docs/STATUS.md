@@ -1,5 +1,48 @@
 # Project Status
 
+## 31 December 2026 · V3 historical evaluation
+
+[Matched results](V3_FORECASTS_2026-12-31.md) for ATH-001–005, ATH-007/008
+and ATH-113/114 used V3 dataset
+`1a5dd525e9417da52c16c1e3677ed91ad12b7cac7493702e7dc47ec1d17c98d8`.
+All 318 source versions matched V1. The split retained 40 initial training,
+180 forward evaluation, 30 reserved and 68 excluded dates. V1 directional
+predictions matched exactly across all horizons. No calibrated 90-minute
+model beat constant 50% probability on matched Brier score.
+
+On 37,080 common windows, historical versus scaled 90-minute mean absolute
+errors were 12.11 versus 11.71 bp for maximum rise, 13.39 versus 13.08 bp
+for maximum fall and 15.65 versus 13.04 bp for total range. Evaluate interval
+calibration next (ATH-118). ATH-006 remains open. No worker changes.
+
+Checks passed for source and split identity, earlier training cutoffs,
+calibration rows, direction replay and touch monotonicity. The full suite
+passed 203 tests with one skip and one Starlette deprecation warning.
+
+## 31 December 2026 · Main review through d59b2e8
+
+PR #15 has the same Git tree as `38b94bc`. PR #16 added the roadmap and
+handoff instructions. PR #17 added offline confidence, calibration, movement
+and range studies. The research changes leave paper execution and recording
+code unchanged. This review did not check the running server.
+
+The [study loader](../research/technical_study.py) verified the local V1
+manifest and file hashes for dataset
+`1d09569615aacc1a79520e43025da58cd97a167a0e2d29410b35f3b4c13e6502`.
+It retained 220 development dates, 30 reserved dates and 68 exclusions.
+V1 supports direction, calibration and fixed neutral labels. It lacks
+first-hit and range labels, and has no movement measurements for the 220
+development or 61 full excluded sessions through November 9. The new models
+and diagnostics were not evaluated on market data in this review.
+
+The focused tests passed (18). The full Python suite passed 202 tests with
+one skip and one Starlette deprecation warning. The session metrics test
+and rollout shell syntax check also passed.
+
+Next, follow the [range comparison plan](DELIVERY_PLAN.md#range-forecasting)
+and verify ATH-006 independently. Preserve the original holdout. No paper
+controls, weights or deployments changed.
+
 ## 31 December 2026 · Offline forecasts and V3 export
 
 **Implementation tested; market evaluation pending.** The historical export

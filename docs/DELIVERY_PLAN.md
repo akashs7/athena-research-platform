@@ -23,8 +23,8 @@ Do not wait for model selection to begin collecting data.
 
 ### First 15 items
 
-The original starting queue is below. The next offline experiment is
-[range forecasting](#range-forecasting) alongside independent feed validation.
+The original starting queue is below. The [V3 comparison](V3_FORECASTS_2026-12-31.md)
+is complete. Next evaluate interval calibration alongside independent feed validation.
 
 | Order | ID | Work | Evidence to collect |
 |---:|---|---|---|
@@ -50,25 +50,21 @@ joins and quality checks (ATH-032/033) before evaluating combined sources.
 
 ### Range forecasting
 
-The V3 exporter and both empirical benchmarks are implemented. The next
-deliverable is a [historical comparison](TECHNICAL_STUDY.md#reproduce), not
-another model. Record the common window count and the 90-minute upside and
-downside errors for both methods in [STATUS.md](STATUS.md). If the archive
-is incomplete, report missing dates rather than changing eligibility rules.
+The [matched V3 run](V3_FORECASTS_2026-12-31.md) completed the ATH-113
+export and historical and volatility-scaled comparisons for ATH-056/057/058/069/114.
+Use the [matched runner](TECHNICAL_STUDY.md#reproduce) for repeats. It checks
+the original source versions, development rows, exclusions and holdout dates.
+The last 30 eligible dates must stay outside model selection.
 
-1. **P0 · ATH-113:** export normalized excursions for 60, 90 and 120 minutes.
-   Include the entry price, not the entry candle's previous high and low.
-   Reject incomplete paths. Never add future outcomes to the feature list.
-2. **P0 · ATH-056/057/058/069/114:** compare historical and volatility-scaled
-   distributions at the same time of day. Score both sides, range, close
-   return and touch probabilities on identical dates. Keep 90 minutes primary.
-3. **Next comparison:** run [the benchmark](TECHNICAL_STUDY.md#range-forecasts)
-   on a fresh v3 archive before fitting LightGBM. Require lower out-of-sample
-   pinball loss than both baselines, with interval width, coverage, touch
-   calibration and session-level uncertainty reported. Keep all 30 reserved
-   sessions out of model selection.
-4. **P1 · ATH-115–118:** evaluate first hits and time to target, then display
-   and calibrate intervals. Validate option returns separately in sprint 7.
+1. **ATH-118** — Calibrate the scaled 80% intervals using only earlier forward
+   errors. Compare later coverage, width and pinball loss against both original
+   methods. The scaled 90-minute total-range interval covered 77.22%.
+2. **ATH-115–117** — Compare asymmetric first hits and time to target, retaining
+   ambiguous and untouched windows. Add index-point views at a supplied price.
+3. **Future model comparison** — Require lower out-of-sample pinball loss than
+   both benchmarks before adopting LightGBM. Report interval width, coverage,
+   touch calibration and paired session-block uncertainty. Validate option
+   returns separately in sprint 7.
 
 ### Sprint sequence
 

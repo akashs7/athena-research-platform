@@ -255,8 +255,9 @@ requires separate approval. The paper deployment must never have a live order pa
 This extension belongs to phases 1 and 4, starting in sprint 2. IDs continue
 the existing sequence, not the delivery order.
 
-**Progress:** ATH-113 and the empirical benchmark for ATH-114 are implemented
-offline. ATH-056/057/058/069 have baseline estimates only. The volatility
+**Progress:** ATH-113 and the empirical benchmark for ATH-114 have
+[matched historical results](V3_FORECASTS_2026-12-31.md). ATH-056/057/058/069
+have baseline estimates only. The volatility
 adjustment uses recent observations, not a fitted volatility model. LightGBM,
 HAR-RV, GARCH, option-level risk and ATH-115–118 remain planned.
 See [validation status](STATUS.md) for test evidence and outstanding work.
