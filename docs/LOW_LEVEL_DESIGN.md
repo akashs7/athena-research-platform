@@ -11,11 +11,23 @@ docs rather than replacing them:
   moves between modules. Update it whenever a function is added, removed,
   renamed, or its signature/behavior changes materially.
 
-_Last updated: 2026-07-20_
+_Offline study path updated: 2026-12-31_
 
 ---
 
 ## 1. End-to-end data flow
+
+### Offline forecast pipeline
+
+| Stage | Implementation | Contract |
+|---|---|---|
+| Derive outcomes | [historical_dataset.py](../research/historical_dataset.py) · `packet`, `excursions`, `barrier_label` | Compute targets before discarding prices. Use the entry close and subsequent complete candles. A double hit makes first-hit order ambiguous, not the extrema. |
+| Package sessions | [historical_parquet.py](../research/historical_parquet.py) · `write` | One schema version per export, per-session checksums and a hashed manifest. V3 adds five target fields per horizon without changing the twelve features. |
+| Split and evaluate | [technical_study.py](../research/technical_study.py) · `load_history`, `folds`, `calibrate` | Verify hashes and clocks, withhold reserved dates and fit calibrators using prior forward calls only. |
+| Forecast ranges | [range_study.py](../research/range_study.py) · `forecasts`, `score` | Match common windows by half-hour, compare empirical distributions and report error, coverage, width and touch scores. |
+
+See the [run instructions and output fields](TECHNICAL_STUDY.md#reproduce).
+This path is separate from the scheduled ingestion cycle below.
 
 ### 1.1 Ingestion cycle (one call to `run_once()`)
 

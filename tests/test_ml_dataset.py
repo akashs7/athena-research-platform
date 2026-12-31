@@ -71,9 +71,13 @@ def test_export_as_of_labels_and_manifest(session, tmp_path):
     with pytest.raises(ValueError):
         write([packet, packet], tmp_path/"duplicate")
     assert not (tmp_path/"duplicate").exists()
+    packet["rows"][50]["finbert_at"] = START+51*MINUTE
+    with pytest.raises(ValueError,match="Sentiment unavailable"):
+        write([packet],tmp_path/"late")
+    assert not (tmp_path/"late").exists()
 
 
-def test_receipt_gap_and_no_future_book_evidence(session, monkeypatch):
+def test_receipt_gap_and_no_future_book_evidence(session, monkeypatch, tmp_path):
     monkeypatch.setattr(ml, "evaluate", lambda *args:dict(data_quality=dict(grade="B", reasons=[])))
     at = START+50*MINUTE
     evidence = {}
@@ -92,6 +96,10 @@ def test_receipt_gap_and_no_future_book_evidence(session, monkeypatch):
     result = ml.extract(session, DAY, CAL, as_of=END+3*MINUTE)
     assert result["rows"][50]["eligible_60"]
     assert [q["at"] for q in result["quotes"]] == [at+MINUTE]*2
+    write([result],tmp_path/"valid")
+    result["quotes"][0]["indmoney_at"] = at+2*MINUTE
+    with pytest.raises(ValueError,match="Verified quote unavailable"):
+        write([result],tmp_path/"late")
     gap = START+80*MINUTE
     session.query(IndexSample).filter(IndexSample.observed_at.between(
         gap+timedelta(seconds=15),gap+timedelta(seconds=24))).delete()

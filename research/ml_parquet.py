@@ -46,6 +46,18 @@ def table(records, schema, day):
             if value.utcoffset() is None:
                 raise ValueError("Timestamp must include its offset")
             row[name] = value.astimezone(timezone.utc)
+        if "spot_received" in row:
+            event, seen, at = row["spot_event"], row["spot_received"], row["at"]
+            if (event is None) != (seen is None) or (row["spot"] is not None and seen is None):
+                raise ValueError("Incomplete spot timestamps")
+            if seen is not None and not event <= seen <= at:
+                raise ValueError("Spot unavailable at decision")
+            if row["finbert_at"] is not None and row["finbert_at"] > at:
+                raise ValueError("Sentiment unavailable at decision")
+        if "groww_at" in row:
+            if any(row[k] is None for k in ("event","groww_at","indmoney_at","at")) or not (
+                    row["event"] <= row["groww_at"] <= row["at"] and row["indmoney_at"] <= row["at"]):
+                raise ValueError("Verified quote unavailable at decision")
         if any(isinstance(x, float) and not math.isfinite(x) for x in row.values()):
             raise ValueError("Non-finite values")
     return pa.Table.from_pylist(records, schema=schema)

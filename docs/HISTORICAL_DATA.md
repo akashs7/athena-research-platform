@@ -85,13 +85,35 @@ Missing whole days cannot be inferred from an empty broker response.
 
 ## Derived Parquet export
 
-With the updated worker deployed, run this pipeline in a shell that preserves
-UTF-8 on the laptop. Keep the output in an unused Git-ignored directory.
+`indmoney-technical-v2` adds first-barrier labels, elapsed minutes and exclusion
+reasons to the derived rows, plus absolute first-open to last-close movement
+in basis points to session metadata. `indmoney-technical-v3` also exports
+`max_up_return_*`, `max_down_return_*` (both nonnegative), `future_range_*`
+and minutes to the first high and low (`time_to_high_*`, `time_to_low_*`).
+These are targets only. The original twelve features are unchanged.
+The packager accepts a v1, v2 or v3 stream, never a mixture. Use the updated
+historical extractor and a fresh output directory for v3. No new broker
+download is needed if the OHLC archive is already complete. Historical `at`
+is the bar close, not the time the broker delivered the candle. `fetched_at`
+is the archive retrieval time, not proof of decision-time availability.
+
+For the full historical comparison, the server's `validation` container must
+include the V3 extractor. From the laptop repository root, use a UTF-8 shell
+with `pipefail`, the [study dependencies](TECHNICAL_STUDY.md#reproduce) and
+an unused, Git-ignored output directory. This reads the archive, not a live feed.
 
 ```sh
 set -o pipefail
-ssh -T home-server 'cd ~/athena-postgres/worker && docker compose exec -T validation python -B -m research.historical_dataset 2026-11-18 2026-12-31' | python -m research.historical_parquet data/ml/indmoney-review
+ssh -T home-server 'cd ~/athena-postgres/worker && docker compose exec -T validation python -B -m research.historical_dataset 2025-09-18 2026-12-31' | python -m research.historical_parquet data/ml/indmoney-v3
 ```
+
+Check that the pipeline succeeded and `manifest.json` reports
+`indmoney-technical-v3`, source `indmoney` and the expected dates. The folder
+name alone does not establish the version. The studies require at least 80
+eligible index dates, including 30 reserved dates. Compare the inventory
+against the [December archive](#december-31-expansion); investigate changes
+before comparing scores. If the server returned an older schema, regenerate
+from the archived candles using the V3 extractor, not by renaming the export.
 
 For a separate option export pass the date twice and append
 `--instrument NIFTY26AUG2523950CE` to the remote command. With a direct

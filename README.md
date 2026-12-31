@@ -4,7 +4,23 @@ Athena records NIFTY index prices and option order books, replays market session
 
 [Project status](docs/STATUS.md) · [Deployment guide](docs/DEPLOY.md) · [Private monitor](https://athena.s7labs.dev/) · [Research Lab](https://athena.s7labs.dev/#lab) · [Closing reports](https://athena.s7labs.dev/#reconciliation)
 
-## Current status · 30 December 2026
+For contributors and AI assistants: [Working on Athena](AGENTS.md) · [Decision log](DECISIONS.md)
+
+## Offline research · 31 December 2026
+
+Athena now estimates **how far NIFTY might rise or fall**, separately from
+where it might close. The [range study](docs/TECHNICAL_STUDY.md#range-forecasts)
+compares historical and volatility-scaled forecasts over 60, 90 and 120 minutes.
+It reports price-movement quantiles and the probability of touching each level.
+These are index forecasts, not option prices or trade recommendations.
+
+**Implemented and tested on fixtures; historical evaluation pending.**
+The [published 50.14% result](docs/TECHNICAL_STUDY.md) measures 90-minute
+direction only. It says nothing about the accuracy of the new range forecasts.
+Start with the [V3 export](docs/HISTORICAL_DATA.md#derived-parquet-export),
+then [run both offline studies](docs/TECHNICAL_STUDY.md#reproduce).
+
+## Last reported server status · 30 December 2026
 
 **Paper worker paused · Feed under review.** [Deployment #9](https://github.com/akashs7/athena-research-platform/actions/runs/52579753188)
 succeeded. The home server runs revision `8c507d4`, including the

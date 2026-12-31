@@ -1,5 +1,6 @@
 """Offline, date-grouped walk-forward study of archived NIFTY direction."""
 import argparse
+from collections import Counter
 from hashlib import sha256
 from importlib.metadata import version
 import json
@@ -8,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from research.historical_dataset import FEATURES, INDEX, VERSION
+from research.historical_dataset import BARRIER_VERSION, FEATURES, INDEX, LEGACY_VERSION, NEUTRAL_RETURN, VERSION
 from research.ml_dataset import HORIZONS
 from research.technical_report import render
 
@@ -16,6 +17,19 @@ SEED = 42
 RESERVE = 30
 INITIAL = 40
 STEP = 5
+CLASSIFIERS = ("logistic_4", "logistic_12", "rolling60", "xgboost")
+
+
+def selection_audit(metadata, development, rejects):
+    """Count all exclusions, but compare full-session moves only before the holdout."""
+    reasons = Counter(reason for flags in rejects.values() for reason in (flags or ["unclassified"]))
+    moves = {}
+    for name,dates in (("development",development),("excluded",rejects)):
+        full = [metadata[d] for d in dates if d <= development[-1] and metadata[d]["audit"]["count"] == 375]
+        values = [m["absolute_move_bps"] for m in full if "absolute_move_bps" in m]
+        moves[name] = dict(full_sessions=len(full), measured=len(values),
+                           median_absolute_bps=float(np.median(values)) if values else None)
+    return dict(through=development[-1], reasons=dict(reasons), moves=moves)
 
 
 def load_history(root):
@@ -23,7 +37,7 @@ def load_history(root):
     manifest = json.loads((root/"manifest.json").read_text(encoding="utf8"))
     digest = manifest.pop("dataset_id")
     if (digest != sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
-            or manifest["version"] != VERSION or manifest["features"] != FEATURES
+            or manifest["version"] not in (VERSION,BARRIER_VERSION,LEGACY_VERSION) or manifest["features"] != FEATURES
             or manifest["horizons"] != list(HORIZONS) or manifest["source"] != "indmoney"):
         raise ValueError("Incompatible or modified dataset")
     sessions = {}
@@ -64,7 +78,10 @@ def load_history(root):
                     or selected[f"matures_{h}"].max() > clock[-1]):
                 raise ValueError("Invalid eligible window")
         frames.append(frame)
+    metadata = {m["day"]:m for m in manifest["sessions"] if m["instrument"] == INDEX}
+    audit = selection_audit(metadata, dates[:-RESERVE], rejects)
     return pd.concat(frames,ignore_index=True), dict(dataset_id=digest, excluded=rejects,
+        dataset_version=manifest["version"], selection_audit=audit,
         development=dates[:-RESERVE], reserved=dates[-RESERVE:])
 
 
@@ -92,16 +109,53 @@ def predict(train, test, horizon, ablate):
         for i,name in enumerate(FEATURES):
             specs["without_"+name] = np.arange(len(FEATURES)) != i
     fit = dict(mean=scale.mean_.tolist(),std=scale.scale_.tolist())
+    probabilities = {}
     for name,columns in specs.items():
         model = LogisticRegression(max_iter=500).fit(x[:,columns],y)
         predictions[name] = model.predict(future[:,columns])
+        if name in CLASSIFIERS:
+            probabilities[name] = model.predict_proba(future[:,columns])[:,1]
         if name == "logistic_12":
             fit.update(weights=model.coef_[0].tolist(),bias=float(model.intercept_[0]))
     tree = XGBClassifier(n_estimators=60,max_depth=3,learning_rate=.05,
                          tree_method="hist",n_jobs=2,random_state=SEED)
     tree.fit(x,(y>0).astype(int))
     predictions["xgboost"] = 2*tree.predict(future).astype(int)-1
-    return predictions,fit
+    probabilities["xgboost"] = tree.predict_proba(future)[:,1]
+    return predictions,probabilities,fit
+
+
+def confidence_report(truth, guesses, p_up, days):
+    """Describe non-flat forward calls. Ranked subsets are retrospective, not entry rules."""
+    from sklearn.metrics import log_loss, roc_auc_score
+
+    p_up = np.asarray(p_up, dtype=float)
+    if not np.isfinite(p_up).all() or np.any((p_up < 0) | (p_up > 1)):
+        raise ValueError("Invalid UP probability")
+    up = truth == 1
+    correct = guesses == truth
+    confidence = np.maximum(p_up, 1-p_up)
+
+    def subset(mask):
+        count = int(mask.sum())
+        return dict(calls=count, sessions=int(np.unique(days[mask]).size),
+                    coverage=count/len(truth),
+                    confidence=float(confidence[mask].mean()) if count else None,
+                    accuracy=float(correct[mask].mean()) if count else None)
+
+    edges = (50,52,55,60,65,70,80,100)
+    bins = np.searchsorted(np.array(edges[1:-1])/100, confidence, side="right")
+    bands = {f"{low}-{high}":subset(bins == i)
+             for i,(low,high) in enumerate(zip(edges,edges[1:]))}
+    ranked = {}
+    ordered = np.sort(confidence)
+    for pct in (1,5,10,20):
+        cutoff = ordered[-int(np.ceil(len(ordered)*pct/100))]
+        ranked[f"top {pct}%"] = dict(cutoff=float(cutoff), **subset(confidence >= cutoff))
+    return dict(brier=float(np.mean((p_up-up)**2)),
+                log_loss=float(log_loss(up.astype(int),p_up,labels=[0,1])),
+                roc_auc=float(roc_auc_score(up,p_up)) if up.any() and not up.all() else None,
+                bands=bands, ranked=ranked)
 
 
 def summarize(truth, guesses, groups):
@@ -124,15 +178,86 @@ def paired(scores, reference):
     return dict(delta=float(delta.mean()),interval95=np.quantile(means,[.025,.975]).tolist())
 
 
-def rolling_prediction(training, test, target, days):
+def rolling_model(training, target, days):
     from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
 
     recent = training.loc[training.day.isin(days)]
     rolling = make_pipeline(StandardScaler(),LogisticRegression(max_iter=500))
-    rolling.fit(recent[FEATURES],recent[target])
-    return rolling.predict(test[FEATURES])
+    return rolling.fit(recent[FEATURES],recent[target])
+
+
+def calibrate(out):
+    """Each fold can use only earlier out-of-sample calls with mature labels."""
+    from sklearn.isotonic import IsotonicRegression
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import log_loss
+
+    truth = (out.truth.to_numpy() == 1).astype(int)
+    report = {}
+    for name in CLASSIFIERS:
+        raw = out[f"p_up_{name}"].to_numpy(dtype=float)
+        p = np.clip(raw,1e-7,1-1e-7)
+        logits = np.log(p/(1-p)).reshape(-1,1)
+        platt = np.full(len(out),np.nan)
+        isotonic = np.full(len(out),np.nan)
+        for cutoff,indices in out.groupby("train_through").indices.items():
+            prior = (out.day <= cutoff).to_numpy()
+            if np.unique(truth[prior]).size < 2:
+                continue
+            sigmoid = LogisticRegression().fit(logits[prior],truth[prior])
+            platt[indices] = sigmoid.predict_proba(logits[indices])[:,1]
+            iso = IsotonicRegression(out_of_bounds="clip").fit(raw[prior],truth[prior])
+            isotonic[indices] = iso.predict(raw[indices])
+        out[f"platt_{name}"] = platt
+        out[f"isotonic_{name}"] = isotonic
+        keep = np.isfinite(platt) & np.isfinite(isotonic)
+        scores = {}
+        if keep.any():
+            for method,values in (("raw",raw),("platt",platt),("isotonic",isotonic)):
+                scores[method] = dict(brier=float(np.mean((values[keep]-truth[keep])**2)),
+                    log_loss=float(log_loss(truth[keep],values[keep],labels=[0,1])))
+        report[name] = dict(calls=int(keep.sum()),sessions=int(out.day[keep].nunique()),scores=scores)
+    return report
+
+
+def movement_study(eligible, horizon, days):
+    """Match a three-class logistic model and binary baseline on the same evaluation rows."""
+    data = eligible.sort_values("at").copy()
+    change = data[f"return_{horizon}"]
+    data["neutral"] = np.sign(change).where(change.abs() > NEUTRAL_RETURN+1e-12,0)
+    barrier = f"barrier_{horizon}"
+    targets = ["neutral"]
+    if barrier in data:
+        targets.append(barrier)
+    comparison = {}
+    for target in targets:
+        correct = baseline = calls = skipped = 0
+        counts = Counter()
+        for past,future in folds(days):
+            train = data.loc[data.day.isin(past) & data[target].notna()]
+            test = data.loc[data.day.isin(future) & data[target].notna()]
+            if train[f"matures_{horizon}"].max() >= data.loc[data.day.isin(future),"at"].min():
+                raise ValueError("Training target overlaps evaluation")
+            directional = train.loc[train[target]!=0]
+            if test.empty or directional[target].nunique() < 2:
+                skipped += len(test)
+                continue
+            model = rolling_model(train,target,past)
+            binary = rolling_model(directional,target,past).predict(test[FEATURES])
+            actual = test[target].to_numpy()
+            correct += int((model.predict(test[FEATURES]) == actual).sum())
+            baseline += int((binary == actual).sum())
+            counts.update(map(int,actual))
+            calls += len(test)
+        evaluated = data.loc[data.day.isin(days[INITIAL:])]
+        comparison[target] = dict(calls=calls, skipped=skipped, excluded=int(evaluated[target].isna().sum()),
+            distribution=dict(counts),accuracy=correct/calls if calls else None,
+            binary_accuracy=baseline/calls if calls else None)
+        if target == barrier:
+            comparison[target]["ambiguous"] = int(evaluated[f"barrier_exclude_{horizon}"].eq("ambiguous").sum())
+    return comparison
 
 
 def study(frame,horizon):
@@ -148,23 +273,29 @@ def study(frame,horizon):
         test = sample.loc[sample.day.isin(future)]
         if training[f"matures_{horizon}"].max() >= test["at"].min():
             raise ValueError("Training target overlaps evaluation")
-        guesses,fit = predict(training,test,horizon,horizon==90)
+        guesses,probabilities,fit = predict(training,test,horizon,horizon==90)
         if len(past) > 60:
-            guesses["rolling60"] = rolling_prediction(training,test,target,past[-60:])
+            rolling = rolling_model(training,target,past[-60:])
+            guesses["rolling60"] = rolling.predict(test[FEATURES])
+            probabilities["rolling60"] = rolling.predict_proba(test[FEATURES])[:,1]
         else:
             guesses["rolling60"] = guesses["logistic_12"]
+            probabilities["rolling60"] = probabilities["logistic_12"]
         if horizon == 90 and len(past) >= 120:
             # Compare history lengths over identical forward dates.
-            runs = {str(n):rolling_prediction(training,test,target,past[-n:])
+            runs = {str(n):rolling_model(training,target,past[-n:]).predict(test[FEATURES])
                     for n in (30,90,120)}
             curve.append(pd.DataFrame(dict(day=test.day,truth=test[target],
                 expanding=guesses["logistic_12"],**{"60":guesses["rolling60"]},**runs)))
         fits.append(dict(train_through=past[-1],train_days=len(past),test_days=future,**fit))
-        pieces.append(pd.DataFrame(dict(day=test.day,at=test["at"],truth=test[target],**guesses)))
+        pieces.append(pd.DataFrame(dict(day=test.day,at=test["at"],truth=test[target],**guesses,
+            train_through=past[-1], **{f"p_up_{k}":v for k,v in probabilities.items()})))
     out = pd.concat(pieces,ignore_index=True)
     metrics, scores = {}, {}
-    for name in out.columns[3:]:
+    for name in guesses:
         metrics[name],scores[name] = summarize(out.truth.to_numpy(),out[name].to_numpy(),out.day.to_numpy())
+    confidence = {name:confidence_report(out.truth.to_numpy(),out[name].to_numpy(),
+                  out[f"p_up_{name}"].to_numpy(),out.day.to_numpy()) for name in CLASSIFIERS}
     for name,series in scores.items():
         metrics[name]["vs_majority"] = paired(series,scores["majority"])
         metrics[name]["vs_logistic_12"] = paired(series,scores["logistic_12"])
@@ -184,7 +315,8 @@ def study(frame,horizon):
         accuracy = {k:float(v[start:start+30].mean()) for k,v in scores.items()
                     if not k.startswith("without_")}
         blocks.append(dict(first=dates[0],last=dates[-1],count=len(dates),accuracy=accuracy))
-    return dict(fits=fits, metrics=metrics, indicator_effects=effects,
+    return dict(fits=fits, metrics=metrics, confidence=confidence, calibration=calibrate(out),
+                movement=movement_study(eligible,horizon,days), indicator_effects=effects,
                 blocks=blocks, learning_curve=learning, coverage=len(out)/len(evaluation),
                 added_eight=paired(scores["logistic_12"],scores["logistic_4"]),
                 evaluated_sessions=len(days)-INITIAL, windows=len(out),

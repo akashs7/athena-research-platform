@@ -1,5 +1,32 @@
 # Project Status
 
+## 31 December 2026 · Offline forecasts and V3 export
+
+**Implementation tested; market evaluation pending.** The historical export
+was unavailable locally. The [published results](TECHNICAL_STUDY.md) remain
+the direction-only baseline. No range model has been selected or deployed.
+
+| Work | Available locally | Still open |
+|---|---|---|
+| ATH-001–005 | Forward probabilities, confidence bands, matched calibration and selection audit | Measure calibration and exclusion effects on archived sessions |
+| ATH-007/008 | Neutral and first-hit comparisons | Evaluate ambiguous crossings and usable coverage |
+| ATH-031 | Export checks for spot, sentiment and verified quote timestamps | Standardize availability across remaining sources |
+| ATH-113/114 | V3 excursion labels, historical and volatility-scaled quantiles, two-sided touch estimates | Run the [range benchmark](TECHNICAL_STUDY.md#range-forecasts) on real history |
+
+**Local checks:** `python -m pytest -q tests/test_technical_study.py tests/test_indmoney_history.py`
+passed 16 tests. They cover export compatibility, future-data isolation,
+extreme timing, calibration and touch consistency. This was not a full-suite
+run or a test of the deployed feed.
+
+**Next:** [export V3 from archived candles](HISTORICAL_DATA.md#derived-parquet-export),
+run [both studies](TECHNICAL_STUDY.md#reproduce) on the same dataset and
+record the dataset ID, date split, exclusions and 90-minute results. Keep
+the final 30 eligible sessions reserved. Compare baselines before LightGBM.
+
+ATH-006 remains open. Offline anomaly tests cannot verify feed recovery or
+independent option prices. Check later recorded sessions before reconsidering
+paper entries. No deployment, threshold or model snapshot change.
+
 ## 30 December 2026 · REVIEW
 
 **Paper entries remain paused.** The session ended flat with no fills or
