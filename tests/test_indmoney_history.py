@@ -11,7 +11,8 @@ from data_platform.storage.models import Base, HistoricalSession, IndexSample, C
 from scripts import indmoney_history as history
 from data_platform.features.pipeline import technical_vector, opening_range
 from research.indicators import extract_raw
-from research.historical_dataset import packets, readings, FEATURES
+from research.historical_dataset import (barrier_label, excursions, packets, readings, FEATURES,
+                                         BARRIER_VERSION, LEGACY_VERSION)
 from research.historical_parquet import write
 
 DAY = date(2026, 8, 24)
@@ -56,6 +57,24 @@ def test_paths_units_timestamps_and_extra_hours():
             history.historical(client(INDEX,invalid),INDEX,DAY,DAY)
 
 
+def test_excursions_use_first_extreme_and_exclude_the_entry_candle_range():
+    bars = [dict(c=100,h=150,l=50),dict(h=105,l=102),dict(h=105,l=98),dict(h=112,l=90)]
+    assert excursions(bars,0,1) == (.05,0,1,0)
+    assert excursions(bars,0,2) == (.05,.02,1,2)
+
+
+def test_first_barrier_uses_only_future_ranges_and_stops_at_first_hit():
+    bars = [dict(c=100,h=110,l=90)]+[dict(c=100,h=100.9,l=99.1) for _ in range(120)]
+    assert barrier_label(bars,0,120,.5) == (0,120,None)
+    bars[120]["l"] = 99
+    assert barrier_label(bars,0,120,.5) == (-1,120,None)
+    bars[12]["h"] = 101
+    assert barrier_label(bars,0,120,.5) == (1,12,None)
+    bars[12]["l"] = 99
+    assert barrier_label(bars,0,120,.5) == (None,12,"ambiguous")
+    assert barrier_label(bars,0,120,0) == (None,None,"unavailable_volatility")
+
+
 def test_archive_isolation_quality_and_export(tmp_path,monkeypatch):
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
@@ -80,7 +99,25 @@ def test_archive_isolation_quality_and_export(tmp_path,monkeypatch):
         assert "spot" not in result["rows"][49]
         manifest = write([result], tmp_path/"export")
         assert len(manifest["features"]) == 12
-        assert len(pq.read_table(tmp_path/"export"/manifest["sessions"][0]["file"])) == 375
+        assert manifest["sessions"][0]["absolute_move_bps"] == pytest.approx(150)
+        saved = pq.read_table(tmp_path/"export"/manifest["sessions"][0]["file"])
+        assert len(saved) == 375 and saved["barrier_90"][49].as_py() == 1
+        assert saved["barrier_90"][-1].as_py() is None
+        assert saved["max_up_return_90"][49].as_py() == pytest.approx(91/25050)
+        assert saved["future_range_90"][49].as_py() == pytest.approx(92/25050)
+        assert saved["time_to_high_90"][49].as_py() == 90
+        assert saved["max_down_return_90"][-1].as_py() is None
+        v2 = dict(result,version=BARRIER_VERSION,rows=[
+            {k:v for k,v in row.items() if not k.startswith(("max_","time_to_","future_range_"))}
+            for row in result["rows"]])
+        assert write([v2],tmp_path/"v2")["version"] == BARRIER_VERSION
+        legacy = dict(v2,version=LEGACY_VERSION,rows=[
+            {k:v for k,v in row.items() if not k.startswith("barrier_")} for row in v2["rows"]])
+        legacy.pop("absolute_move_bps")
+        old = write([legacy],tmp_path/"legacy")
+        assert old["version"] == LEGACY_VERSION and "absolute_move_bps" not in old["sessions"][0]
+        with pytest.raises(ValueError,match="incompatible"):
+            write([legacy,dict(result,day="2026-08-25")],tmp_path/"mixed")
         s.add(IndexSample(source="groww", event_at=START,observed_at=START,
                           price=23000,simulated=False))
         s.commit()
@@ -122,6 +159,8 @@ def test_technical_history_is_causal_and_isolates_gaps():
     assert after["rows"][68]["bars"] == 1
     assert after["rows"][60]["return_60"] is None
     assert after["rows"][60]["exclude_60"] == "index_gap"
+    assert after["rows"][60]["barrier_exclude_60"] == "index_gap"
+    assert after["rows"][60]["max_up_return_60"] is None
     assert not any(row["eligible_60"] for row in after["rows"])
 
 

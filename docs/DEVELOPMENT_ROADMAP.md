@@ -13,7 +13,7 @@ useful predictions from noise before investing in more complex models.
 | [1](#phase-1-research-baseline) | Model confidence and data integrity | Are higher-confidence predictions more reliable? |
 | [2](#phase-2-data-collection) | Independent market data, starting alongside phase 1 | Which inputs can be reproduced at decision time? |
 | [3](#phase-3-market-features) | Feature groups and market conditions | What does each source add on comparable dates? |
-| [4](#phase-4-models-and-opportunity-selection) | Direction, magnitude, volatility and trade selection | When should the model abstain? |
+| [4](#phase-4-models-and-opportunity-selection) | Direction, [range forecasts](#range-and-touch-forecasts), volatility and trade selection | How far could the index move, and when should the model abstain? |
 | [5](#phase-5-economic-validation-and-paper-trading) | Execution-aware replay and forward paper evaluation | Does the advantage survive costs, uncertainty and outages? |
 | [6](#phase-6-expansion-and-advanced-research) | Other instruments and architectures | Does the approach generalize? |
 
@@ -133,9 +133,9 @@ across all eligible minutes.
 | ATH-053 | P1 | Compare rolling and expanding training windows for every baseline on identical dates. | 1 |
 | ATH-054 | P1 | Add LightGBM classification and regression. | 2 |
 | ATH-055 | P1 | Add CatBoost classification and regression. | 2 |
-| ATH-056 | P1 | Forecast future movement magnitude separately from direction. | 2 |
-| ATH-057 | P1 | Compare historical volatility, HAR-RV and GARCH forecasts. | 3 |
-| ATH-058 | P1 | Fit return quantiles and check interval coverage. | 2 |
+| ATH-056 | P0 | Forecast peak upside, downside, total range and terminal return separately. | 2 |
+| ATH-057 | P0 | Establish a trailing-volatility benchmark, then compare HAR-RV and GARCH forecasts. | 3 |
+| ATH-058 | P0 | Benchmark empirical quantiles before testing LightGBM quantile regression on matched dates. | 2 |
 | ATH-059 | P2 | Evaluate regime-aware models against a single pooled baseline. | 3 |
 | ATH-060 | P2 | Tune hyperparameters within nested chronological validation splits. | 2 |
 | ATH-061 | P2 | Add SHAP explanations for model predictions. | 2 |
@@ -151,7 +151,7 @@ across all eligible minutes.
 | ATH-066 | P1 | Train a trade-selection model using only out-of-sample primary forecasts and matured outcomes. | 3 |
 | ATH-067 | P1 | Calculate expected net profit after execution costs. | 2 |
 | ATH-068 | P2 | Rank opportunities across eligible option contracts. | 2 |
-| ATH-069 | P2 | Forecast downside risk and maximum adverse excursion. | 3 |
+| ATH-069 | P0 | Forecast adverse movement for each index direction. Evaluate actual option exposure separately. | 3 |
 | ATH-070 | P2 | Abstain when uncertainty or data quality fails predefined limits. | 2 |
 
 **Deliverable:** feed decision-time features and regime context into direction,
@@ -249,3 +249,27 @@ is a review, not permission to submit orders.
 
 These are not v1 dependencies. [M8](DELIVERY_PLAN.md#m8--separate-future-release-disabled-by-default)
 requires separate approval. The paper deployment must never have a live order path.
+
+## Range and touch forecasts
+
+This extension belongs to phases 1 and 4, starting in sprint 2. IDs continue
+the existing sequence, not the delivery order.
+
+**Progress:** ATH-113 and the empirical benchmark for ATH-114 are implemented
+offline. ATH-056/057/058/069 have baseline estimates only. The volatility
+adjustment uses recent observations, not a fitted volatility model. LightGBM,
+HAR-RV, GARCH, option-level risk and ATH-115–118 remain planned.
+See [validation status](STATUS.md) for test evidence and outstanding work.
+
+| ID | Priority | Development item | Days |
+|---|---|---|---:|
+| ATH-113 | P0 | Derive normalized upside, downside, range and time of each extreme from subsequent highs and lows. | 1 |
+| ATH-114 | P0 | Forecast two-sided touch probabilities at multiple distances; check consistency across levels and horizons. | 2 |
+| ATH-115 | P1 | Compare asymmetric target/stop first-hit outcomes; report ambiguous crossings separately. | 2 |
+| ATH-116 | P1 | Forecast time to target, retaining windows where the target was never hit. | 2 |
+| ATH-117 | P1 | Visualize quantiles and touch probabilities in returns and index points at a supplied decision price. | 2 |
+| ATH-118 | P1 | Calibrate predicted intervals on prior forward errors and validate coverage and width on later dates. | 2 |
+
+Use the [range study](TECHNICAL_STUDY.md#range-forecasts) as the benchmark.
+Compare median error, pinball loss, interval coverage and width, and touch
+Brier scores. A touch is not a first hit or an executable trade.

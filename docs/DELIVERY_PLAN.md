@@ -4,9 +4,9 @@
 
 ## Current priorities · 31 December 2026
 
-**Next release: reliable recordings and a confidence report.** Use the
+**Next release: reliable recordings, forecast confidence and intraday range estimates.** Use the
 [six-phase development roadmap](DEVELOPMENT_ROADMAP.md) for scope, priority
-and estimates (ATH-001 through ATH-112). Use this plan for execution order
+and estimates (ATH-001 through ATH-118). Use this plan for execution order
 and release checks. Record evidence and blockers in [STATUS.md](STATUS.md).
 
 Paper entries remain paused. The [December 31 deployment](https://github.com/akashs7/athena-research-platform/actions/runs/52920265397)
@@ -22,6 +22,9 @@ when they are more confident. Start recording independent inputs immediately.
 Do not wait for model selection to begin collecting data.
 
 ### First 15 items
+
+The original starting queue is below. The next offline experiment is
+[range forecasting](#range-forecasting) alongside independent feed validation.
 
 | Order | ID | Work | Evidence to collect |
 |---:|---|---|---|
@@ -45,12 +48,34 @@ The queue is not a dependency chain. Enforce isolation (ATH-071), experiment
 tracking (ATH-010) and leakage checks from the first run. Require point-in-time
 joins and quality checks (ATH-032/033) before evaluating combined sources.
 
+### Range forecasting
+
+The V3 exporter and both empirical benchmarks are implemented. The next
+deliverable is a [historical comparison](TECHNICAL_STUDY.md#reproduce), not
+another model. Record the common window count and the 90-minute upside and
+downside errors for both methods in [STATUS.md](STATUS.md). If the archive
+is incomplete, report missing dates rather than changing eligibility rules.
+
+1. **P0 · ATH-113:** export normalized excursions for 60, 90 and 120 minutes.
+   Include the entry price, not the entry candle's previous high and low.
+   Reject incomplete paths. Never add future outcomes to the feature list.
+2. **P0 · ATH-056/057/058/069/114:** compare historical and volatility-scaled
+   distributions at the same time of day. Score both sides, range, close
+   return and touch probabilities on identical dates. Keep 90 minutes primary.
+3. **Next comparison:** run [the benchmark](TECHNICAL_STUDY.md#range-forecasts)
+   on a fresh v3 archive before fitting LightGBM. Require lower out-of-sample
+   pinball loss than both baselines, with interval width, coverage, touch
+   calibration and session-level uncertainty reported. Keep all 30 reserved
+   sessions out of model selection.
+4. **P1 · ATH-115–118:** evaluate first hits and time to target, then display
+   and calibrate intervals. Validate option returns separately in sprint 7.
+
 ### Sprint sequence
 
 | Sprint | Focus | Deliverable |
 |---:|---|---|
 | 1 | Confidence and integrity | Confidence report, exclusion audit and feed verification status |
-| 2 | Prediction targets | Neutral, triple-barrier and movement-size comparison |
+| 2 | Prediction targets | Neutral and first-hit comparisons, range quantiles and touch benchmarks |
 | 3 | Market data | Validated futures, VIX, options and constituent datasets collected since sprint 1 |
 | 4 | Feature engineering | Point-in-time dataset and incremental contribution by feature group |
 | 5 | Forecast models | Matched LightGBM, CatBoost, volatility, quantile and baseline comparisons |

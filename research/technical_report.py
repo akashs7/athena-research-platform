@@ -23,6 +23,69 @@ def bars(values, scale, unit):
     return "".join(parts)
 
 
+def confidence_tables(results, models):
+    html = ["<h2>Raw forecast confidence</h2><p>Confidence is the probability assigned "
+            "to the predicted direction, not to a profitable trade. Coverage is the share of "
+            "non-flat calls. Bands include the lower bound; the last includes 100%. "
+            "Top groups are retrospective, including ties. Dashes mean no estimate.</p>"]
+    for horizon,result in results.items():
+        for key,metrics in result["confidence"].items():
+            auc = metrics["roc_auc"]
+            html.append(f'<details><summary>{horizon} min · {models[key]}</summary>'
+                        f'<p>Brier {metrics["brier"]:.4f} · Log loss {metrics["log_loss"]:.4f} · '
+                        f'ROC-AUC {format(auc,".4f") if auc is not None else "—"}</p>'
+                        '<table><tr><th>Band (%)</th><th>Calls</th><th>Sessions</th>'
+                        '<th>Coverage</th><th>Mean confidence</th><th>Accuracy</th></tr>')
+            for label,row in (metrics["bands"] | metrics["ranked"]).items():
+                html.append(f'<tr><td>{escape(label)}</td><td>{row["calls"]}</td>'
+                            f'<td>{row["sessions"]}</td><td>{percent(row["coverage"])}</td>')
+                for field in ("confidence","accuracy"):
+                    value = row[field]
+                    html.append('<td>—</td>' if value is None else
+                                f'<td>{percent(value)}<br><meter min="0" max="1" value="{value}"></meter></td>')
+                html.append("</tr>")
+            html.append("</table>")
+            calibrated = result["calibration"][key]
+            html.append(f'<p>Matched calibration: {calibrated["calls"]} calls over '
+                        f'{calibrated["sessions"]} sessions. Only earlier forward calls train the calibrators.</p>')
+            if calibrated["scores"]:
+                html.append("<table><tr><th>Method</th><th>Brier</th><th>Log loss</th></tr>")
+                for method,scores in calibrated["scores"].items():
+                    html.append(f'<tr><td>{method}</td><td>{scores["brier"]:.4f}</td>'
+                                f'<td>{scores["log_loss"]:.4f}</td></tr>')
+                html.append("</table>")
+            html.append("</details>")
+    return "".join(html)
+
+
+def research_checks(report):
+    html = []
+    audit = report.get("selection_audit")
+    if audit:
+        html.append("<h2>Session exclusions</h2><p>Reason counts can overlap: "
+                    + escape(str(audit["reasons"])) + ".</p>")
+        html.append(f'<p>Full sessions through {escape(audit["through"])}: median absolute '
+                    'first-open to last-close movement, excluding reserved dates.</p>')
+        for group,row in audit["moves"].items():
+            value = row["median_absolute_bps"]
+            move = "unavailable" if value is None else f"{value:.1f} bp"
+            html.append(f'<p>{group}: {move} ({row["measured"]}/{row["full_sessions"]} measured)</p>')
+    html.append("<h2>Movement labels</h2><p>Both models score the same windows including neutral "
+                "outcomes. Binary training omits neutral labels. Barrier results require v2 or later.</p>"
+                "<table><tr><th>Minutes / target</th><th>Calls</th><th>Excluded</th>"
+                "<th>Skipped</th><th>Binary</th><th>With neutral</th></tr>")
+    for horizon,result in report["results"].items():
+        for name,row in result["movement"].items():
+            label = "±0.20%" if name == "neutral" else "First barrier"
+            html.append(f'<tr><td>{horizon} / {label}</td><td>{row["calls"]}</td>'
+                        f'<td>{row["excluded"]}</td><td>{row["skipped"]}</td>')
+            for metric in ("binary_accuracy","accuracy"):
+                html.append("<td>—</td>" if row[metric] is None else f"<td>{percent(row[metric])}</td>")
+            html.append("</tr>")
+    html.append("</table>")
+    return "".join(html)
+
+
 def render(report):
     results = report["results"]
     primary = results[90]
@@ -54,6 +117,8 @@ i{display:block;position:relative;height:100%}b{text-align:right}small{color:#46
         html.append(f'<td>{percent(primary["metrics"][key]["balanced_accuracy"])}</td></tr>')
     html.append("</table><p>Minute accuracy excludes flat targets. Balanced accuracy gives "
                 "equal weight to up and down moves. Overlapping minutes are correlated.</p>")
+    html.append(confidence_tables(results, models))
+    html.append(research_checks(report))
     html.append("<h2>90-minute accuracy by training history</h2>")
     curve = primary["learning_curve"]
     if curve:

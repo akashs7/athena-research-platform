@@ -3,6 +3,7 @@ import argparse
 from datetime import date, datetime
 from hashlib import sha256
 import json
+import math
 
 import pandas as pd
 from sqlalchemy import select
@@ -18,8 +19,42 @@ from research.ml_dataset import HORIZONS, labels
 from research.replay import MINUTE, UTC, utc
 
 FEATURES = ["ema_cross", "rsi_centered", "macd_hist", "adx_strength", *RESEARCH_TECHNICAL]
-VERSION = "indmoney-technical-v1"
+LEGACY_VERSION = "indmoney-technical-v1"
+BARRIER_VERSION = "indmoney-technical-v2"
+VERSION = "indmoney-technical-v3"
 INDEX = "NIDX_40000001"
+NEUTRAL_RETURN = .002
+
+
+def excursions(candles, index, horizon):
+    """Fractional movements from entry; minute zero wins ties with the entry price."""
+    entry = candles[index]["c"]
+    high = low = entry
+    high_minute = low_minute = 0
+    for minute in range(1,horizon+1):
+        bar = candles[index+minute]
+        if bar["h"] > high:
+            high, high_minute = bar["h"], minute
+        if bar["l"] < low:
+            low, low_minute = bar["l"], minute
+    return (high-entry)/entry, (entry-low)/entry, high_minute, low_minute
+
+
+def barrier_label(candles, index, horizon, volatility_pct):
+    """Call only for a verified, contiguous same-session forward window."""
+    if volatility_pct is None or not math.isfinite(volatility_pct) or volatility_pct <= 0:
+        return None, None, "unavailable_volatility"
+    entry = candles[index]["c"]
+    distance = entry * volatility_pct / 100 * math.sqrt(horizon/30)
+    for minutes in range(1, horizon+1):
+        bar = candles[index+minutes]
+        upper = bar["h"] >= entry+distance
+        lower = bar["l"] <= entry-distance
+        if upper and lower:
+            return None, minutes, "ambiguous"
+        if upper or lower:
+            return (1 if upper else -1), minutes, None
+    return 0, horizon, None
 
 
 def readings(bars, opening):
@@ -63,14 +98,25 @@ def packet(record):
             rows.append(dict(day=day, at=bar["ts"]+MINUTE, spot=bar["close"], bars=i,
                              **{k:values.get(k) for k in FEATURES}))
     labels(rows, set())
-    for row in rows:
+    for i,row in enumerate(rows):
         del row["spot"]
         ready = (record.instrument == INDEX and record.audit["eligible"]
                  and all(row[k] is not None for k in FEATURES))
         for h in HORIZONS:
             row[f"eligible_{h}"] = ready and row[f"return_{h}"] is not None
+            result = (None, None, row[f"exclude_{h}"] or "ineligible")
+            up = down = peak = trough = None
+            if row[f"eligible_{h}"]:
+                result = barrier_label(record.candles,i,h,row["realized_vol_30"])
+                up,down,peak,trough = excursions(record.candles,i,h)
+            row[f"max_up_return_{h}"],row[f"max_down_return_{h}"] = up,down
+            row[f"time_to_high_{h}"],row[f"time_to_low_{h}"] = peak,trough
+            row[f"future_range_{h}"] = up+down if up is not None else None
+            row[f"barrier_{h}"],row[f"barrier_minutes_{h}"],row[f"barrier_exclude_{h}"] = result
+    move = abs(record.candles[-1]["c"]/record.candles[0]["o"]-1)*10000
     return dict(version=VERSION, instrument=record.instrument, day=day, digest=digest,
-                fetched_at=utc(record.fetched_at).isoformat(), audit=record.audit, rows=rows)
+                fetched_at=utc(record.fetched_at).isoformat(), audit=record.audit,
+                absolute_move_bps=move, rows=rows)
 
 
 def packets(session, first, last, instrument=INDEX):

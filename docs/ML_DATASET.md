@@ -50,6 +50,13 @@ reconstruct all eight readings.
 
 ## Generate the archive
 
+Recorded exports normalize timestamps to UTC. A recorded spot requires
+`spot_event <= spot_received <= at`. FinBERT must be available by the decision.
+Verified quotes require
+`event <= groww_at <= at` and independent evidence `indmoney_at <= at`;
+the verified pair is usable only after both receipts. Label maturity is a
+future outcome timestamp, not a decision-time input.
+
 Use the project Python environment with PyArrow installed. Set `DATABASE_URL`
 to a read-only market database and run from the repository root.
 

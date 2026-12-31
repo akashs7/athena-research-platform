@@ -52,20 +52,127 @@ and compare decision-time context on independently verified recordings.
 
 ## Reproduce
 
-From the repository root in a Python 3.12 environment, with the expanded
-export under the ignored `data/ml` directory, run
+From the repository root, activate a Python 3.12 virtual environment and
+install the offline dependencies with `python -m pip install -r requirements-ml.txt`.
+Prepare the [V3 export](HISTORICAL_DATA.md#derived-parquet-export) once.
+Use the same input and distinct, unused output directories for the two studies:
 
-```powershell
-python -m pip install -r requirements-ml.txt
-python -m research.technical_study data/ml/indmoney-250-20261231-v1 data/ml/technical-study-v1
+```sh
+python -m research.technical_study data/ml/indmoney-v3 data/ml/technical-study-v3
+python -m research.range_study data/ml/indmoney-v3 data/ml/range-study-v1
 ```
 
-Use a fresh output directory for each run. Open `report.html` locally.
-The JSON report records the dataset and script hashes, package versions,
-training cutoffs, feature order, refitted twelve-feature logistic weights,
-bias and scaling, dates, exclusions and paired intervals. Each horizon has
-a Parquet file with out-of-sample calls and realized directions. The ML
-packages are optional for recording and paper operation.
+| Study | Outputs | First check |
+|---|---|---|
+| Direction and calibration | `report.html`, `report.json`, `predictions-{h}.parquet` | Compare raw and calibrated Brier scores on matched rows. |
+| Range and touch probabilities | `range-report.json`, `range-predictions.parquet` | Compare both methods at 90 minutes on identical windows. |
+
+Verify that `dataset_id`, `development` and `reserved` agree across reports.
+Window counts can differ **between** studies: the direction baseline excludes
+flat returns, while the range study requires positive volatility and eligibility
+at all three horizons. The range study does not produce an HTML report.
+
+To revisit the dated direction baseline, use the original
+`data/ml/indmoney-250-20261231-v1` input with the technical study only.
+V1 has no intrawindow extrema. Never overwrite the published reports.
+
+## Raw probability diagnostics (ATH-001, ATH-002, ATH-004)
+
+New runs add `train_through` and `p_up_logistic_4`, `p_up_logistic_12`,
+`p_up_rolling60`, `p_up_xgboost` to each horizon's prediction Parquet file.
+Join the model name and training cutoff to that run's fold metadata, dataset
+ID, package versions and script hash. The DOWN probability is `1 - p_up`.
+Ridge predicts a return, not a class probability. Hard calls remain unchanged.
+
+Open **Raw forecast confidence** in `report.html` or inspect `confidence`
+under each horizon in `report.json`. Compare mean confidence with observed
+accuracy, call counts, unique sessions and coverage. Confidence is the larger
+class probability. Bands include their lower endpoint and only the final band
+includes its upper endpoint. Coverage uses all scored non-flat windows, not
+all market minutes. Top 1/5/10/20% groups use the full evaluation ranking
+including cutoff ties, so they may be larger than requested. They are
+retrospective diagnostics, not thresholds available at prediction time.
+
+Brier score and log loss measure UP probability error (lower is better).
+ROC-AUC measures ranking and is unavailable for a single observed class.
+Empty bands have no accuracy estimate. These uncalibrated probabilities are
+not the paper score or the chance of a profitable option trade. The dated
+reports above have not been regenerated.
+
+## Calibration, exclusions and movement targets
+
+The [historical exporter](HISTORICAL_DATA.md#derived-parquet-export) and
+study accept existing v1 datasets. Use v2 or later for first-hit targets
+and session movement comparisons. Keep the original reports for comparison.
+
+- **ATH-003:** `platt_<model>` and `isotonic_<model>` give calibrated UP
+  probabilities. Each refit uses only prior forward predictions with mature
+  labels. Until both classes have appeared, calibrated columns are null.
+  Compare raw, logistic scaling of clipped log odds and isotonic regression
+  using Brier score and log loss on identical rows under `calibration`.
+  No calibration method is selected automatically.
+- **ATH-005:** `selection_audit` counts all exclusion flags (possibly overlapping).
+  It compares median absolute open-to-close moves only on full sessions through
+  the last development date. It reports how many have measurements; missing
+  v1 movement metadata is not zero. This diagnoses selection, not causation.
+- **ATH-007:** the movement study labels returns within ±0.20% inclusive
+  neutral, including flat windows. Larger moves use their direction.
+- **ATH-008:** v2 starts at the decision close. The symmetric distance is
+  `close × realized_vol_30 / 100 × sqrt(horizon_minutes / 30)`. Examine the
+  next candle through the horizon inclusive. The first upper/lower touch wins;
+  neither touch means neutral. Exclude same-minute double hits, nonpositive
+  or missing volatility and incomplete paths. `barrier_minutes_*` measures
+  elapsed minutes, not an executable fill time. Use the full horizon for
+  training maturity even on early hits.
+
+For each target the study fits expanding logistic regression with and without
+neutral training rows and compares accuracy on the **same** eligible evaluation
+rows including neutral outcomes. The binary model cannot predict neutral.
+`movement` includes class counts, skipped calls when training lacks both
+directions and excluded windows. These scores are not directly comparable with
+the original conditional non-flat accuracy or with option P&L.
+
+## Range forecasts
+
+Run the [V3 study commands](#reproduce) above. The examples below describe
+field meanings, not measured performance.
+
+For 60, 90 (primary) and 120 minutes, measure the maximum rise and fall
+from the entry close using subsequent candle highs and lows, including the
+last minute. Both magnitudes start at zero. Ties use the first minute,
+including entry at minute zero. Range is their sum. Final return is signed.
+All are fractional returns: multiply by the entry price to obtain points.
+An ambiguous first hit does not invalidate the observed high and low.
+
+The runner uses the existing 30-date holdout, 40-date warm-up and five-date
+refits. It compares **historical** quantiles in the same half-hour UTC slot
+with **volatility_scaled** quantiles of past movements divided by their own
+trailing 30-minute volatility and multiplied by current trailing volatility.
+Both methods use only windows eligible at all horizons with positive volatility.
+This excludes late entries even for the shorter horizons. A common historical
+sample keeps touch probabilities consistent across horizons and distances.
+
+`range-predictions.parquet` contains one row per decision and method, with
+training cutoff, historical sample count, realized targets and forecast
+quantiles (10/25/50/75/90%). Touch probabilities count moves at least
+10, 25, 50, 75 or 100 basis points in each direction. Both sides can be
+touched; these are neither first-hit probabilities nor trade outcomes.
+`range-report.json` compares mean absolute error of the median forecast,
+pinball losses, coverage and width of the nominal
+80% interval and per-level Brier scores. Windows overlap; these are descriptive
+results, not independent trades or evidence of profitability.
+
+For example, at an entry price of 25,000, `max_up_return_90_q50 = 0.004`
+means a median maximum rise of 100 points. `max_down_return_90_q50 = 0.002`
+means a median maximum fall of 50 points. Neither is a closing-price forecast.
+Use `return_90_q50` for that. The two marginal medians need not add up to
+`future_range_90_q50`. `max_up_return_90_touch_25bp` estimates the chance
+of reaching at least 62.5 points above entry during the window.
+
+In `results`, compare `historical` and `volatility_scaled` under `horizons`
+→ `90` → `max_up_return` or `max_down_return`. Lower `median_mae`, `pinball`
+and `touch_brier` are better. Read `coverage80` alongside `width80`: an
+interval can cover more observations simply by getting wider.
 
 ## Evaluation protocol
 

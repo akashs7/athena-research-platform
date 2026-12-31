@@ -6,8 +6,9 @@
 > complete a roadmap phase. If this doc and the code disagree, the code
 > wins, but treat that as a bug — fix the doc.
 >
-> Last reviewed: 2026-07-20 (Phase 1 in progress; MarketAux entity sentiment
-> and global-market signals added as partial Phase 3 delivery).
+> Offline research path updated 2026-12-31. The earlier pipeline diagrams
+> describe the optional ingestion stack. See the [project overview](../README.md)
+> for the deployed recorder, paper worker and monitor.
 
 ## 1. Purpose & scope
 
@@ -19,10 +20,27 @@ execution anywhere in this codebase.
 
 ### Non-goals
 - Real-money order placement/execution.
-- Sub-minute / tick-level HFT strategies (no streaming infra, see §6).
-- General-purpose trading platform for arbitrary instruments/brokers —
-  Groww is the sole broker/market-data integration (global-market context
-  signals come from Yahoo Finance via `yfinance`, see §3).
+- Sub-minute / tick-level HFT strategies.
+- General-purpose trading platform for arbitrary instruments/brokers.
+
+### Offline NIFTY research
+
+```mermaid
+flowchart LR
+    Archive[INDmoney candle archive] --> Export[Derived V3 Parquet and manifest]
+    Export --> Split[Verify dataset and reserve final 30 dates]
+    Split --> Direction[Direction and calibration study]
+    Split --> Range[Quantiles and touch probabilities]
+    Direction --> Reports[Local reports and predictions]
+    Range --> Reports
+```
+
+Both studies read the same versioned export. Forward labels are outcomes,
+never model inputs. The [range study](TECHNICAL_STUDY.md#range-forecasts)
+uses only earlier session outcomes, time of day and observed trailing
+volatility. Neither study writes worker weights, orders or account state.
+Execution research requires [recorded sessions](ML_DATASET.md) with independent
+option quote evidence; historical candles cannot supply that evidence.
 
 ## 2. High-level architecture
 

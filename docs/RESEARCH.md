@@ -1,5 +1,9 @@
 # Optional research tools
 
+For offline NIFTY forecasts, start with the [V3 archive export](HISTORICAL_DATA.md#derived-parquet-export)
+and [direction and range studies](TECHNICAL_STUDY.md#reproduce). The mock
+ingestion quickstart below does not generate their training dataset.
+
 These notes cover the local Streamlit pipeline and historical infrastructure proposals. For the deployed FastAPI dashboard and NIFTY recorder, see the [project overview](../README.md). Run commands from the repository root using a dedicated development database. Provider plans and limits below are historical assumptions and may change.
 
 ## Quickstart (local, mock data)
