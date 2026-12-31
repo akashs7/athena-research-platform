@@ -47,7 +47,8 @@ def test_broker_alignment_and_differences(engine):
     assert set(selected) == set(keys)
     with Session(engine) as s:
         for sec in range(0, 120, 3):
-            received = START + timedelta(seconds=sec+.4)
+            # One already-confirmed poll at decision time. All others arrive later.
+            received = START + timedelta(seconds=sec+(-.4 if sec == 9 else .4))
             snapshot = dict(spot=25100 if sec == 0 else 25000,
                             books={key: [101,102] if sec == 0 else [99,100] for key in keys})
             if sec == 6:
@@ -63,8 +64,23 @@ def test_broker_alignment_and_differences(engine):
     assert cross["options"]["missing_contract"] == 2
     assert cross["options"]["matched"] == 76 and cross["options"]["outside"] == 2
     assert cross["options"]["examples"][0]["points"] == -2
+    assert cross["options"]["either_outside"] == 2
+    point, = cross["series"]
+    assert (point["age_ms"], point["request_ms"], point["skew_ms"]) == (500, 100, 400)
+    assert point["ask"] == point["bid"] == point["mid"] == 2
+    from research.freshness import study
+    with Session(engine) as s:
+        results = study(s, DAY, CAL)["results"]
+        assert results[0]["book_observations"] == results[-1]["book_observations"] == 2
     assert "broker_divergence" in report["flags"]
     assert not report["option_prices_independently_verified"]
+
+
+def test_one_side_can_fail_while_midpoint_passes():
+    from paper.cross_broker import option_flags
+    assert option_flags([19.90, 20.10], [20, 20], .05) == (False, False, False)
+    assert option_flags([19.85, 20.05], [20, 20], .05) == (True, False, False)
+    assert option_flags([19.95, 20.15], [20, 20], .05) == (False, True, False)
 
 
 def test_independent_coverage_cannot_pass_on_one_matching_sample(engine):

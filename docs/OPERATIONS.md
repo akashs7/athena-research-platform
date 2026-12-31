@@ -120,10 +120,39 @@ INDmoney differences. The nearest receipt must be within 1.5 seconds and
 the INDmoney request must take at most 1.5 seconds. Coverage uses valid
 Groww observations as the denominator. The initial review thresholds are
 5 basis points for NIFTY and the larger of two ticks or 50 basis points for
-option midpoints. Below 95% coverage is incomplete. No usable snapshots
+each option bid, ask and midpoint. Comparisons use integer paise and twice
+the midpoint to preserve half-paise values. Equality passes. The options
+`outside` count still measures midpoints. `either_outside` counts a book once
+when either side fails, and `side_only` counts those missed by the midpoint.
+Below 95% coverage is incomplete. No usable snapshots
 means unavailable. Discrepancies can reflect timing, and INDmoney does not
 provide exchange timestamps in this response. Never use this comparison
 alone to set the paper worker's feed verification flag.
+
+Operations groups observations into five-minute intervals. Timing shows the
+95th percentile of Groww event age at poll per eligible book, INDmoney request
+duration per batch including slow requests, and absolute receipt gap per matched
+poll. Price percentages use matched books only. The
+[INDmoney WebSocket](https://api-docs.indstocks.com/Websockets/) supports depth
+subscriptions. Its send time and last-trade time cannot establish when the best
+bid or ask changed. The recorder continues to use full HTTP quotes.
+
+Migration 0006 adds `groww_depth_events`. During regular hours the recorder
+queues Groww protobuf bytes and SDK callback arrival times. A separate writer
+stores the event timestamp when decodable and stamps each batch immediately
+before insertion. The timestamp excludes commit time. Check `depth_archive`
+logs for drops, failed writes and undated payloads. The bounded queue can lose
+events under pressure or on abrupt shutdown. Monitor database growth after rollout.
+
+Run `python -m research.freshness YYYY-MM-DD` in the validation container or
+set `DATABASE_URL` to the market archive. Each completed session starts with
+independent in-memory paper accounts. The nominal three-second clock admits
+only independent quotes received by decision time. Option event age at each
+step is capped at 1, 2, 3, 5 or 10 seconds for entries and exits. The study
+uses archived polling snapshots and the existing model context. It counts
+book observations across steps, so a book can recur. Compare ready scored
+minutes before interpreting completed trades. Open exposure leaves net
+performance undefined. No settings are applied to the worker.
 
 ## News and market context
 

@@ -226,6 +226,18 @@ class ArticleVersion(Base):
     payload: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
 
+class DepthEvent(Base):
+    """One Groww depth callback, isolated from the deterministic poll ledger."""
+    __tablename__ = "groww_depth_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(32))
+    symbol: Mapped[str] = mapped_column(String(64))
+    event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    written_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    raw_payload: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class BrokerSnapshot(Base):
     """One independent request. Receipt time is not an exchange timestamp."""
     __tablename__ = "broker_snapshots"

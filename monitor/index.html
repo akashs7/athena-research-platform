@@ -85,7 +85,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 .fold summary{color:var(--blue);cursor:pointer;font-weight:600;padding:11px 0}
 .fold+.fold{border-top:1px solid var(--line)}
 .fold .pair,#livePlots{margin:12px 0}
-#livePlots[hidden]{display:none}
+#livePlots[hidden],#brokerCharts[hidden]{display:none}
 #verdict{border-left:3px solid var(--blue);border-radius:4px 10px 10px 4px;background:var(--field);padding:14px 18px;margin:16px 0}
 #inference{margin-top:6px}
 .visualPair{gap:30px;align-items:center}
@@ -144,6 +144,29 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
  .wideTab{display:none}.shortTab{display:inline}
  .chartTools button{padding:4px 8px}
 }
+dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);padding:18px;border-radius:16px;box-shadow:0 22px 90px #0006}
+dialog::backdrop{background:#060914b5;backdrop-filter:blur(4px)}
+body:has(dialog[open]){overflow:hidden}
+.sessionPicker{display:inline-flex;gap:9px;align-items:center;vertical-align:middle;font-weight:500}
+.sessionPicker:before{content:'';display:inline-block;width:14px;height:13px;border:1.6px solid var(--blue);border-radius:3px;background:linear-gradient(transparent 3px,var(--blue) 3px 5px,transparent 5px)}
+.sessionCalendar{width:min(360px,96vw);max-width:96vw}
+.sessionCalendar .dates{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;margin:13px 0}
+.sessionCalendar button{padding:6px 9px;min-height:36px}
+.sessionCalendar .dates button{padding:0;background:transparent;border:0;color:var(--ink)}
+.sessionCalendar .dates button:disabled{opacity:.32}
+.sessionCalendar .dates button:enabled:hover{background:var(--line)}
+.sessionCalendar .dates button[aria-pressed=true]{background:var(--blue);color:var(--bg)}
+.sessionCalendar .dates small{padding:6px 0}
+#chartDialog{width:96vw;max-width:96vw;max-height:96dvh;padding:clamp(12px,2vw,26px)}
+#chartHome{flex:1}
+#chartDialog .minuteChart canvas,.chartOnly .minuteChart canvas{height:max(240px,calc(92dvh - 220px))!important}
+.chartOnly header,.chartOnly #marketPage>:not(.title,.analysis,#error,footer),.chartOnly .analysis>:not(#niftyPanel),.chartOnly .title h1{display:none}
+.chartOnly .analysis{display:block}
+.chartOnly .title{margin:12px 0}
+.chartOnly #niftyPanel{margin:0}
+.chartOnly .minuteChart canvas{height:max(240px,calc(100dvh - 335px))!important}
+#chartDialog [data-expand]{display:none}
+@media(max-width:520px){.sessionCalendar{padding:12px}#chartDialog .minuteChart canvas{height:max(215px,calc(92dvh - 290px))!important}}
 </style>
 <header><nav><div class="brand"><svg class="owl" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" aria-hidden="true">
   <defs>
@@ -185,7 +208,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div class="row title"><h1>Signals</h1><a href="#lab">Research Lab →</a></div>
 <section id="liveSignal"><div class="row"><h2>Paper worker</h2><small id="workerSignal">Waiting for telemetry…</small></div>
 <div class="pair" id="livePlots" hidden><div id="liveGauge"></div><div id="workerDrivers"></div></div></section>
-<section><div class="row"><h2>Signal and market history</h2><select id="forwardDay" aria-label="Recorded signal session"><option value="">Latest session</option></select></div>
+<section><div class="row"><h2>Signal and market history</h2><button id="forwardDay" class="sessionPicker" aria-label="Recorded signal session" aria-haspopup="dialog" disabled>Latest session</button></div>
 <p id="forwardStatus" role="status"></p><div id="forwardPlot"></div>
 <small>Recorded worker decisions · Positive scores favour calls, negative scores favour puts. A blank interval means no reading. A score alone does not trigger an order.</small></section>
 <section><div class="row"><h2>Understand the signals</h2><select id="explainKey" aria-label="Explain an indicator"></select></div>
@@ -227,10 +250,15 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 </div>
 <section><div class="row"><h2>Service checks</h2><span id="opsFlag" class="tag"></span></div>
 <p id="opsPulse"></p><div class="checks" id="liveChecks"></div></section>
-<div class="row title"><h2>Session reports · IST</h2><div><select aria-label="Report session" id="opsDate"></select> <button id="opsDownload">Export JSON</button></div></div>
+<div class="row title"><h2>Session reports · IST</h2><div><button aria-label="Report session" id="opsDate" class="sessionPicker" aria-haspopup="dialog" disabled>Latest session</button> <button id="opsDownload">Export JSON</button></div></div>
 <div class="pair">
 <section><h2>Before open</h2><p id="openingNote"></p><div class="checks" id="openChecks"></div></section>
 <section><h2>After close</h2><p id="closingNote"></p><small id="closeChecks"></small></section>
+</div>
+<div class="row"><h2>Groww and INDmoney</h2><small id="brokerStamp"></small></div>
+<div class="pair" id="brokerCharts">
+<section><h2>Timing · 95th percentile</h2><p>Groww event age at poll, INDmoney round trip and absolute receipt gap in milliseconds.</p><div id="brokerTiming"></div></section>
+<section><h2>Option price differences</h2><p id="brokerCount"></p><div id="brokerPrices"></div></section>
 </div>
 <section>
 <div class="row"><h2>Decision timeline</h2><select id="actionFilter" aria-label="Filter by action"></select></div>
@@ -324,7 +352,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <section><h2>Recent fills</h2><div class="scroll"><table><thead><tr><th>Time · IST</th><th>Side</th><th>Contract</th><th>Qty</th><th>Price</th><th>Charges</th><th>Net P&amp;L</th></tr></thead><tbody id="fills"></tbody></table></div><p id="noFills">No paper fills recorded.</p></section>
 <section><h2>Decision log</h2><div class="scroll"><table><tbody id="decisions"></tbody></table></div></section>
 <footer id="asof"></footer></div>
-<div id="marketPage"><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><select id="day"><option>Today</option></select> <button id="refresh">Refresh</button></div></div>
+<div id="marketPage"><div class="row title"><h1>Market monitor</h1><div><label for="day">Session &nbsp;</label><button id="day" class="sessionPicker" aria-label="Market session" aria-haspopup="dialog" disabled>Today</button> <button id="refresh">Refresh</button></div></div>
 <div class="row"><a href="#reconciliation" id="reportJump">Daily reconciliation ↓</a><small id="reportHint"></small></div>
 <p id="error" role="alert"></p>
 <div class="grid">
@@ -333,8 +361,10 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <article><small>Index samples</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M7 15l5-6 3 3 6-8"/></svg><b id="ticks">—</b><small id="last">NIFTY 50</small></article>
 <article><small>Depth samples</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 10h12M3 14h15M3 18h8"/></svg><b id="samples">—</b><small id="contracts">Options</small></article>
 </div>
-<div class="analysis"><section><div class="row"><h2>NIFTY 50 &nbsp; <span id="price"></span></h2><span class="tag" id="market">Checking session</span></div>
-<div id="plot"></div><small>One-minute observations · Open, high, low and close from sampled prices. Gaps indicate missing minutes.</small><div class="row"><small id="range"></small><small id="next"></small></div></section>
+<div class="analysis"><section id="niftyPanel"><div class="row"><h2>NIFTY 50 &nbsp; <span id="price"></span></h2><span class="tag" id="market">Checking session</span></div>
+<div id="chartHome"><div id="plot"></div></div>
+<dialog id="chartDialog" aria-labelledby="expandedTitle"><div class="row"><h2 id="expandedTitle"></h2><button id="closeChart">Close ×</button></div></dialog>
+<small>One-minute observations · Open, high, low and close from sampled prices. Gaps indicate missing minutes.</small><div class="row"><small id="range"></small><small id="next"></small></div></section>
 <section><div class="row"><h2>Feed readiness</h2><span class="tag" id="readiness">Checking</span></div>
 <small id="feedStamp"></small><div id="checks"></div><div id="coverage"></div><p id="incident" role="alert"></p></section>
 </div><section><div class="row"><h2>Latest worker signal</h2><a href="#signals">Explore signals →</a></div>
@@ -345,7 +375,7 @@ article .icon{position:absolute;right:17px;top:17px;color:var(--tone);background
 <div id="none" class="empty">No depth samples for this session.</div></section>
 <section id="reconciliation">
 <div class="row"><h2>Daily reconciliation</h2><div class="row">
-<select id="reportDate" aria-label="Daily report session"><option value="">Latest close</option></select>
+<button id="reportDate" class="sessionPicker" aria-label="Daily report session" aria-haspopup="dialog" disabled>Latest close</button>
 <button id="saveReport" hidden>Download JSON</button></div></div>
 <p id="reportState" role="status">Checking for completed sessions…</p>
 <div id="reportBody" hidden>
@@ -426,7 +456,7 @@ async function load(){
  const id=++request,day=el('day').value;
  try{const res=await api('/api/session'+(day.includes('-')?'?day='+day:''),{cache:'no-store',signal:AbortSignal.timeout(11000)});
  if(!res.ok)throw Error();const d=await res.json();if(id!==request)return;
- put('error','');el('day').replaceChildren(...d.days.map(x=>new Option(x,x,false,x===d.day)));
+ put('error','');sessionDates('day',d.days.filter(x=>x<=new Date(Date.parse(d.now)+19800000).toISOString().slice(0,10)),d.day,'Today');
  const ok=d.heartbeat!=null&&d.heartbeat<30;
  put('worker',ok?'Online':'Check worker');put('pulse',d.heartbeat==null?'No heartbeat':'Heartbeat '+d.heartbeat+'s ago');
  put('db','Connected');put('ticks',fmt(d.ticks));put('samples',fmt(d.samples));put('contracts',d.quotes.length+' contracts observed');
@@ -437,6 +467,13 @@ async function load(){
  if(d.active&&(!d.latest||Date.parse(d.now)-Date.parse(d.latest)>30000))put('error','No fresh index data. Check the Groww feed.');
  plot(d);quotes=d.quotes;table();put('updated','Updated '+clock(d.now)+' IST');
  }catch{if(id!==request)return;put('error','Cannot refresh. Data is unavailable.');for(const k of ['worker','pulse','ticks','samples','last','contracts','market','price','range','next','updated'])put(k,'—');marketChart.update('',[]);put('db','Unknown');quotes=[];table()}}
+const chartQuery=new URLSearchParams(location.search);
+const chartOnly=/^\d{4}-\d{2}-\d{2}$/.test(chartQuery.get('chart'));
+if(chartOnly){
+ document.body.classList.add('chartOnly');
+ el('day').value=chartQuery.get('chart');
+ document.title='NIFTY 50 · Athena';
+}
 const marketChart=minuteChart('plot'),forwardChart=minuteChart('forwardPlot',true);
 initForward();
 el('refresh').onclick=el('day').onchange=load;el('filter').onchange=table;load();setInterval(load,15000)
@@ -509,7 +546,7 @@ async function loadDailyReport(){
   if(!res.ok)throw Error();
   const d=await res.json();if(id!==reportVersion)return;
   const dates=[...new Set([d.latest,...d.days,selected].filter(Boolean))];
-  el('reportDate').replaceChildren(new Option('Latest close',''),...dates.map(v=>new Option(v,v,false,v===selected)));
+  sessionDates('reportDate',dates,selected,'Latest close');
   if(d.state==='published')showDailyReport(d.report);
   else {
    const message=d.state==='waiting'?(d.next_run?'First closing audit scheduled for '+local(d.next_run)+' IST.':'No completed sessions yet.'):
@@ -529,7 +566,7 @@ el('saveReport').onclick=()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(dailyReport,null,2)],{type:'application/json'}));
  a.download='athena-reconciliation-'+dailyReport.day+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
-setInterval(()=>{if(!el('marketPage').hidden)loadDailyReport()},60000);
+setInterval(()=>{if(!chartOnly&&!el('marketPage').hidden)loadDailyReport()},60000);
 function intelligence(w,r){
  const f=w.feed,c=w.coverage,s=w.signal;
  workerExplanation(w,r);
@@ -801,6 +838,7 @@ function timelinePage(){
  put('pageCount',list.length?(start+1)+'–'+Math.min(start+size,list.length)+' of '+list.length:'No matching events');
 }
 function renderOps(d){
+ renderBrokerCharts(d.brokers);
  const live=d.live,r=live?.resources||{},pct=v=>v==null?'—':fmt(v)+'%',age=v=>v==null?'unavailable':v+' s';
  const elapsed=(Date.parse(d.now)-Date.parse(live?.generated_at))/1000;
  const fresh=elapsed>=0&&elapsed<150;
@@ -812,8 +850,7 @@ function renderOps(d){
  put('opsFlag',fresh?live.status:'Check validator');el('opsFlag').className='tag '+(fresh&&live.status==='OK'?'active':'warn');
  put('opsPulse','Worker '+(live?.mode||'unknown')+' · Heartbeat ages at sample · Worker '+age(live?.worker_age)+' · Recorder '+age(live?.recorder_age));
  drawChecks('liveChecks',live?.checks);
- const day=el('opsDate');day.replaceChildren(new Option('Latest session',''),...d.days.map(x=>new Option(x,x)));
- day.value=d.selected;el('opsDownload').disabled=!d.day;
+ sessionDates('opsDate',d.days,d.selected,'Latest session');
  const o=d.opening,s=d.summary,t=d.timeline;
  put('openingNote',o?o.day+' · '+clock(o.generated_at)+' · '+o.status+' · Worker '+(o.mode||'unknown'):'No pre-market snapshot for this session.');
  drawChecks('openChecks',o?.checks);
@@ -853,8 +890,8 @@ el('actionFilter').onchange=()=>{opsPageIndex=0;timelinePage()};
 el('older').onclick=()=>{opsPageIndex++;timelinePage()};
 el('newer').onclick=()=>{opsPageIndex--;timelinePage()};
 el('opsDownload').onclick=()=>{
- const {day,opening,summary,timeline}=opsReport;
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({day,opening,summary,timeline},null,2)],{type:'application/json'}));
+ const {day,opening,summary,timeline,brokers}=opsReport;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({day,opening,summary,timeline,brokers},null,2)],{type:'application/json'}));
  a.download='athena-operations-'+day+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 el('opsTab').onclick=()=>location.hash='operations';setInterval(loadOps,60000);
@@ -871,5 +908,5 @@ function route(){
 }
 el('labTab').onclick=()=>location.hash='lab';el('marketTab').onclick=()=>location.hash='market';el('paperTab').onclick=()=>location.hash='paper';
 initStudio();
-window.addEventListener('hashchange',route);route();setInterval(paper,15000);
+if(!chartOnly){window.addEventListener('hashchange',route);route();setInterval(paper,15000)}
 </script></html>

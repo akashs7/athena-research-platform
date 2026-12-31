@@ -193,7 +193,8 @@ def scan(session, start, end, bars=None, comparison=None):
             books.append(book)
             if comparison:
                 comparison.compare(seen, (q.bid+q.ask)/2,
-                    contract_key(c.expiry, c.strike, c.side, c.lot), c.tick)
+                    contract_key(c.expiry, c.strike, c.side, c.lot), c.tick,
+                    sides=(q.bid, q.ask), event=book.event)
         if seen in prices and paired_books(seen, prices[seen][1], books, spread):
             liquid.add(minute(seen))
             paired += 1

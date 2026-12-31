@@ -372,7 +372,7 @@ def _read_index(feed, start, end, diagnostic, on_retry=None):
 
 
 def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, observe_until=None,
-                       index_probe=None, on_retry=None):
+                       index_probe=None, on_retry=None, depth_archive=None):
     """Prepare the index early, then select strikes only from in-session ticks."""
     from research.quotes import parse_index
 
@@ -407,6 +407,8 @@ def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, obse
     stage("instruments_ready")
     feed = client._ensure_feed()
     stage("feed_ready")
+    if depth_archive is not None:
+        depth_archive.feed = feed
     index = [dict(exchange="NSE", segment="CASH", exchange_token="NIFTY")]
     active = {}
     feed.subscribe_index_value(index)
@@ -436,7 +438,11 @@ def nifty_depth_stream(client, start, end, retained=(), *, diagnostic=None, obse
             new = {s: dict(exchange="NSE", segment="FNO", exchange_token=contracts[s]["token"])
                    for s in sorted(wanted - active.keys())}
             if new:
-                feed.subscribe_market_depth(list(new.values()))
+                options = {}
+                if depth_archive is not None:
+                    depth_archive.register(new)
+                    options["on_data_received"] = depth_archive.callback
+                feed.subscribe_market_depth(list(new.values()), **options)
                 active.update(new)
             depth = feed.get_market_depth() if active else {}
             for key in ("NSE", "FNO"):

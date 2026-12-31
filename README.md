@@ -62,9 +62,14 @@ flowchart LR
 The [INDmoney recorder](scripts/indmoney_service.py) samples NIFTY and front-expiry
 options in a separate container. It stores full quote responses and normalized
 prices in PostgreSQL. [Reconciliation](paper/cross_broker.py) compares the index
-and option midpoints with Groww and reports missing coverage and price differences.
+and option bids, asks and midpoints with Groww. Operations charts show five-minute
+timing and divergence trends. The Groww recorder archives raw depth callbacks in
+`groww_depth_events` alongside the existing three-second snapshots.
 These checks use receipt times. They never supply prices to the paper worker or
 enable trading. See [setup and diagnostics](docs/OPERATIONS.md#indmoney-recording).
+
+Run `python -m research.freshness YYYY-MM-DD` against a completed market session
+to compare paper outcomes at five quote-age limits with independent verification.
 
 ## Closing index reconciliation
 

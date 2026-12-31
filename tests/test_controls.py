@@ -39,6 +39,14 @@ def test_operations_reports(client, monkeypatch, tmp_path):
     assert client.get(url).json()["days"] == []
     (tmp_path/"2020-01-01.timeline.json").write_text('{"day":"2020-01-01","rows":[]}')
     assert client.get(url).json()["timeline"]["rows"] == []
+    import json
+    stamp = "2020-01-01T04:00:00+00:00"
+    (tmp_path/"2020-01-01.intraday.json").write_text(json.dumps(dict(day="2020-01-01",
+        reconciliation=dict(generated_at=stamp, cross_broker=dict(examples=["private"],
+            series=[dict(at=stamp, matched=5, raw="private")])))))
+    data = client.get(url).json()
+    assert data["brokers"]["series"] == [dict(at=stamp, matched=5)]
+    assert "private" not in json.dumps(data)
     assert client.get(url+"?day=2020-01-02").status_code == 404
     assert client.get(url+"?day=../password").status_code == 422
 
