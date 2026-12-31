@@ -55,7 +55,19 @@ and compare decision-time context on independently verified recordings.
 From the repository root, activate a Python 3.12 virtual environment and
 install the offline dependencies with `python -m pip install -r requirements-ml.txt`.
 Prepare the [V3 export](HISTORICAL_DATA.md#derived-parquet-export) once.
-Use the same input and distinct, unused output directories for the two studies:
+For a matched rerun, retain the original V1 dataset and report and use two
+fresh output directories. Run this from the repository root.
+
+```sh
+python -m research.matched_study data/ml/indmoney-250-20261231-v1 data/ml/technical-study-v1/report.json data/ml/indmoney-v3 data/ml/technical-study-v3 data/ml/range-study-v1
+```
+
+This command compares the source digests, audit records and window counts
+for every index date before loading V3. It verifies the original development,
+excluded and reserved dates and compares all V1 columns on development rows
+exactly before fitting. It then checks both reports against the verified split.
+
+For independent runs without the V1 comparison, the two commands are
 
 ```sh
 python -m research.technical_study data/ml/indmoney-v3 data/ml/technical-study-v3
@@ -65,12 +77,12 @@ python -m research.range_study data/ml/indmoney-v3 data/ml/range-study-v1
 | Study | Outputs | First check |
 |---|---|---|
 | Direction and calibration | `report.html`, `report.json`, `predictions-{h}.parquet` | Compare raw and calibrated Brier scores on matched rows. |
-| Range and touch probabilities | `range-report.json`, `range-predictions.parquet` | Compare both methods at 90 minutes on identical windows. |
+| Range and touch probabilities | `range-report.html`, `range-report.json`, `range-predictions.parquet` | Compare both methods at 90 minutes on identical windows. |
 
 Verify that `dataset_id`, `development` and `reserved` agree across reports.
 Window counts can differ **between** studies: the direction baseline excludes
 flat returns, while the range study requires positive volatility and eligibility
-at all three horizons. The range study does not produce an HTML report.
+at all three horizons.
 
 To revisit the dated direction baseline, use the original
 `data/ml/indmoney-250-20261231-v1` input with the technical study only.
@@ -159,8 +171,14 @@ quantiles (10/25/50/75/90%). Touch probabilities count moves at least
 touched; these are neither first-hit probabilities nor trade outcomes.
 `range-report.json` compares mean absolute error of the median forecast,
 pinball losses, coverage and width of the nominal
-80% interval and per-level Brier scores. Windows overlap; these are descriptive
-results, not independent trades or evidence of profitability.
+80% interval and per-level Brier scores. `touch_rates` gives the average
+predicted probability and observed frequency at each distance.
+`scaled_minus_historical` pairs the same decisions across methods and compares
+session-average absolute errors and mean pinball losses across five quantiles.
+Negative differences favor scaling. Intervals use 2,000 circular bootstrap
+draws of five consecutive sessions. These intervals quantify uncertainty in
+the comparison. The 80% forecast interval describes the predicted price move.
+Overlapping windows cannot establish profitability.
 
 For example, at an entry price of 25,000, `max_up_return_90_q50 = 0.004`
 means a median maximum rise of 100 points. `max_down_return_90_q50 = 0.002`

@@ -14,11 +14,11 @@ compares historical and volatility-scaled forecasts over 60, 90 and 120 minutes.
 It reports price-movement quantiles and the probability of touching each level.
 These are index forecasts, not option prices or trade recommendations.
 
-**Implemented and tested on fixtures; historical evaluation pending.**
-The [published 50.14% result](docs/TECHNICAL_STUDY.md) measures 90-minute
-direction only. It says nothing about the accuracy of the new range forecasts.
-Start with the [V3 export](docs/HISTORICAL_DATA.md#derived-parquet-export),
-then [run both offline studies](docs/TECHNICAL_STUDY.md#reproduce).
+**[V3 walk-forward results](docs/V3_FORECASTS_2026-12-31.md).** Volatility
+scaling reduced 90-minute total-range error from 15.65 to 13.04 basis points.
+The nominal 80% interval covered 77.22% of outcomes. The best 90-minute
+directional accuracy remained 50.14%. All 30 reserved dates remain unscored.
+See the [matched study instructions](docs/TECHNICAL_STUDY.md#reproduce).
 
 ## Last reported server status · 30 December 2026
 

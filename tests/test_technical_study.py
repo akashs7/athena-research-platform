@@ -7,6 +7,34 @@ import pytest
 
 from research import technical_study as study
 from research import range_study
+from research import matched_study
+
+
+def test_matched_study_blocks_source_and_split_drift_before_v3_read(tmp_path,monkeypatch):
+    old,new = tmp_path/"old",tmp_path/"new"
+    old.mkdir()
+    new.mkdir()
+    row = dict(day="a",instrument=study.INDEX,digest="one",audit={},training_windows={})
+    original = dict(version=study.LEGACY_VERSION,dataset_id="original",sessions=[row])
+    current = dict(version=study.VERSION,dataset_id="new",sessions=[row])
+    (old/"manifest.json").write_text(json.dumps(original))
+    (new/"manifest.json").write_text(json.dumps(current))
+    prior = dict(dataset_id="original",development=["a"],reserved=["b"],excluded={})
+    reads = []
+    def load(path):
+        reads.append(path)
+        return pd.DataFrame(dict(feature=[1.])),prior
+    monkeypatch.setattr(study,"load_history",load)
+    with pytest.raises(ValueError,match="reserved"):
+        matched_study.verify(old,dict(prior,reserved=["c"]),new)
+    assert reads == [old]
+    assert matched_study.verify(old,prior,new) == prior
+    reads.clear()
+    row["digest"] = "revised"
+    (new/"manifest.json").write_text(json.dumps(current))
+    with pytest.raises(ValueError, match="Source dates"):
+        matched_study.verify(old,prior,new)
+    assert not reads
 
 
 def test_walk_forward_range_output_is_matched_and_causal(tmp_path, monkeypatch):
@@ -32,7 +60,14 @@ def test_walk_forward_range_output_is_matched_and_causal(tmp_path, monkeypatch):
     assert scaled.max_up_return_90_touch_50bp == .5
     assert (rows.max_up_return_90_touch_25bp >= rows.max_up_return_90_touch_50bp).all()
     assert (rows.max_up_return_120_touch_25bp >= rows.max_up_return_90_touch_25bp).all()
-    metrics = json.loads((output/"range-report.json").read_text())["results"]
+    report = json.loads((output/"range-report.json").read_text())
+    assert "90 minutes · primary" in (output/"range-report.html").read_text(encoding="utf8")
+    metrics = report["results"]
+    assert report["scaled_minus_historical"]["90"]["max_down_return"]["median_mae"]["delta"] == pytest.approx(.001)
+    assert metrics["historical"]["horizons"]["90"]["max_up_return"]["touch_rates"]["25"] == dict(
+        predicted=pytest.approx((5*.5+22/45)/6), observed=.5)
+    with pytest.raises(ValueError,match="unique forward windows"):
+        range_study.compare(rows.iloc[1:],90)
     assert metrics["historical"]["horizons"]["90"]["max_down_return"]["median_mae"] == 0
     data.loc[40:,"max_up_return_120"] += .1
     changed = range_study.forecasts(data)

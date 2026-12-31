@@ -9,7 +9,8 @@ import pandas as pd
 
 from research.historical_dataset import VERSION
 from research.ml_dataset import HORIZONS
-from research.technical_study import INITIAL, STEP, folds, load_history
+from research.range_report import render
+from research.technical_study import INITIAL, STEP, folds, load_history, paired
 
 QUANTILES = (10, 25, 50, 75, 90)
 LEVELS_BPS = (10, 25, 50, 75, 100)
@@ -84,8 +85,38 @@ def score(rows, horizon):
             item["touch_brier"] = {
                 b:float(((rows[f"{col}_touch_{b}bp"]-(observed >= b/10000))**2).mean())
                 for b in LEVELS_BPS}
+            item["touch_rates"] = {
+                b:dict(predicted=float(rows[f"{col}_touch_{b}bp"].mean()),
+                       observed=float((observed >= b/10000).mean()))
+                for b in LEVELS_BPS}
         metrics[target] = item
     return metrics
+
+
+def compare(rows, horizon):
+    """Scaled minus historical loss, pairing the same decisions within each date."""
+    keys = ["day", "at", "train_through"]
+    raw, scaled = (rows.loc[rows.method == method].set_index(keys).sort_index()
+                   for method in ("historical", "volatility_scaled"))
+    if not raw.index.is_unique or not raw.index.equals(scaled.index) or raw.empty:
+        raise ValueError("Range methods must share unique forward windows")
+
+    def daily(frame, name):
+        errors = np.column_stack([frame[name] - frame[f"{name}_q{q}"] for q in QUANTILES])
+        q = np.array(QUANTILES)/100
+        losses = pd.DataFrame(dict(
+            mean_pinball=np.maximum(q*errors, (q-1)*errors).mean(axis=1),
+            median_mae=np.abs(errors[:,QUANTILES.index(50)])), index=frame.index)
+        return losses.groupby(level="day").mean()
+
+    comparisons = {}
+    for target in TARGETS:
+        name = f"{target}_{horizon}"
+        if not raw[name].equals(scaled[name]):
+            raise ValueError("Range targets disagree")
+        a, b = daily(raw,name), daily(scaled,name)
+        comparisons[target] = {k:paired(b[k].to_numpy(), a[k].to_numpy()) for k in a}
+    return comparisons
 
 
 def run(root, output):
@@ -94,6 +125,7 @@ def run(root, output):
         raise ValueError("Range study requires a v3 historical export")
     rows = forecasts(frame)
     report.update(primary_minutes=90,initial_dates=INITIAL,refit_dates=STEP,
+                  scaled_minus_historical={h:compare(rows,h) for h in HORIZONS},
                   script_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
                   results={method:dict(windows=len(group),sessions=int(group.day.nunique()),
                                        horizons={h:score(group,h) for h in HORIZONS})
@@ -101,6 +133,7 @@ def run(root, output):
     output.mkdir(parents=True,exist_ok=False)
     rows.to_parquet(output/"range-predictions.parquet",index=False)
     (output/"range-report.json").write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf8")
+    (output/"range-report.html").write_text(render(report),encoding="utf8")
 
 
 if __name__ == "__main__":
