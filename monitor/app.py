@@ -67,6 +67,26 @@ def operations(day: date | None = None):
         result = dict(days=dates, day=selected, live=read("operations.json"),
                       release=read("deployment.json"), now=now.isoformat())
         if selected:
+            # Publish only five-minute aggregates, never raw responses or examples.
+            for suffix in (".json", ".intraday.json"):
+                try:
+                    doc = read(selected+suffix)
+                    if not doc or doc["day"] != selected:
+                        continue
+                    audit = doc["reconciliation"]
+                    fields = ("age_ms", "request_ms", "skew_ms", "matched", "bid", "ask", "either", "mid")
+                    rows = []
+                    for item in audit["cross_broker"]["series"]:
+                        at = datetime.fromisoformat(item["at"])
+                        if at.astimezone(IST).date().isoformat() != selected:
+                            continue
+                        rows.append(dict(at=at.isoformat(), **{k:item[k] for k in fields
+                            if type(item.get(k)) in (int, float) and 0 <= item[k] < float("inf")}))
+                    result["brokers"] = dict(series=rows, generated_at=datetime.fromisoformat(
+                        audit["generated_at"]).isoformat())
+                    break
+                except (OSError, KeyError, TypeError, ValueError):
+                    continue
             for kind in ("opening","timeline","summary"):
                 doc = read(f"{selected}.{kind}.json")
                 if doc and doc["day"] == selected:

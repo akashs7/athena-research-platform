@@ -8,7 +8,7 @@ const candles=Array.from({length:150},(_,i)=>{
  return {at:new Date(Date.parse(day+'T03:45:00Z')+60000*i).toISOString(),
          open,high:open+3,low:open-3,close:open+2*Math.sin(i),samples:20};
 }).filter((_,i)=>i!==30);
-const rows=candles.map((c,i)=>({at:c.at,spot:c.close,action:'OBSERVE',score:i<15?null:.55*Math.cos(i/13)}));
+const rows=candles.map((c,i)=>({at:c.at,spot:c.close,action:'OBSERVE',failed:[],score:i<15?null:.55*Math.cos(i/13)}));
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
  try{
@@ -16,18 +16,33 @@ const rows=candles.map((c,i)=>({at:c.at,spot:c.close,action:'OBSERVE',score:i<15
  page.setDefaultTimeout(4000);
  const errors=[];
  page.on('pageerror',e=>{errors.push(e.message);console.error(e)});
- await page.route('**/*',route=>{
+ await page.context().route('**/*',route=>{
   const path=new URL(route.request().url()).pathname;
   if(['/','/studio.js','/charts.js'].includes(path))
    return route.fulfill({path:'monitor'+(path==='/'?'/index.html':path)});
-  if(path==='/api/session')return route.fulfill({json:{day,days:[day],now:candles.at(-1).at,latest:candles.at(-1).at,
+  if(path==='/api/session')return route.fulfill({json:{day:new URL(route.request().url()).searchParams.get('day')||day,
+   days:['2026-11-30','2026-12-29',day,'2026-12-31'],now:candles.at(-1).at,latest:candles.at(-1).at,
    candles,quotes:[],ticks:2980,samples:0,heartbeat:1,active:true,hours:['09:15','15:30']}});
-  if(path==='/api/operations')return route.fulfill({json:{day,days:[day],timeline:{rows,generated_at:rows.at(-1).at}}});
+  if(path==='/api/operations')return route.fulfill({json:{day,days:[day],timeline:{rows,generated_at:rows.at(-1).at},
+   brokers:{generated_at:rows.at(-1).at,series:rows.filter((_,i)=>i%5===0).map(({at},i)=>({
+    at,matched:100,bid:i,ask:i+2,mid:i+1,either:i+4,age_ms:900+i*20,request_ms:100,skew_ms:120+i}))}}});
   return route.fulfill({status:503,json:{}});
  });
  await page.goto('http://localhost/');
  const box=page.locator('#plot .minuteChart'),tip=page.locator('#plot .chartTip');
  await box.waitFor();
+ await page.click('#day');
+ const calendar=page.locator('dialog.sessionCalendar');
+ if(process.env.CHART_PREVIEW)await calendar.screenshot({path:process.env.CHART_PREVIEW+'/session-picker.png'});
+ assert(await calendar.locator('[aria-label="2026-12-27"]').isDisabled());
+ assert(await calendar.locator('[aria-label="2026-12-31"]').isDisabled());
+ await calendar.locator('[aria-label="Previous month"]').click();
+ assert.equal(await calendar.locator('strong').innerText(),'November 2026');
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('day=2026-11-30')),
+  calendar.locator('[aria-label="2026-11-30"]').click()]);
+ await page.click('#day');
+ await calendar.getByText('Today').click();
+ await page.waitForFunction(()=>document.getElementById('day').value==='2026-12-30');
  await page.locator('[data-mode=candles]').click();
  assert.equal(await page.locator('[data-mode=candles]').getAttribute('aria-pressed'),'true');
  await box.focus();await page.keyboard.press('ArrowLeft');
@@ -42,6 +57,25 @@ const rows=candles.map((c,i)=>({at:c.at,spot:c.close,action:'OBSERVE',score:i<15
  assert(await page.locator('#plot [data-zoom=all]').isDisabled());
  await page.locator('#plot [data-zoom=in]').click();
  await page.locator('#plot [data-zoom=all]').click();
+ await page.click('[data-expand]');
+ assert((await box.boundingBox()).height>400);
+ await page.click('#plot [data-zoom=in]');
+ await page.keyboard.press('Escape');
+ await page.locator('#chartHome canvas').waitFor();
+ assert(await page.locator('#plot [data-zoom=out]').isEnabled());
+ await page.click('#plot [data-zoom=all]');
+ const popupPromise=page.context().waitForEvent('page',{timeout:5000});
+ await page.click('[data-popout]');
+ const popup=await popupPromise;
+ await popup.locator('#plot canvas').waitFor({timeout:5000});
+ assert.equal(await popup.locator('[data-mode=candles]').getAttribute('aria-pressed'),'true');
+ assert(await popup.locator('#niftyPanel').isVisible());
+ if(process.env.CHART_PREVIEW)await popup.screenshot({path:process.env.CHART_PREVIEW+'/chart-window.png'});
+ assert(!await popup.locator('#marketPage .grid').first().isVisible());
+ await popup.click('#plot [data-zoom=in]');
+ await popup.click('#refresh');
+ assert(await popup.locator('#plot [data-zoom=out]').isEnabled());
+ await popup.close();
  const bounds=await box.boundingBox();
  await page.mouse.move(bounds.x+6+(bounds.width-82)*30.5/150,bounds.y+80);
  assert.match(await tip.innerText(),/No observation/);
@@ -65,12 +99,29 @@ const rows=candles.map((c,i)=>({at:c.at,spot:c.close,action:'OBSERVE',score:i<15
  await page.locator('#theme').click();
  for(const width of [1280,1100,768,390,320]){
   await page.setViewportSize({width,height:850});
-  for(const tab of ['signalsTab','marketTab']){
+  for(const tab of ['signalsTab','opsTab','marketTab']){
    await page.locator('#'+tab).click();
    await page.waitForTimeout(100);
+   if(tab==='opsTab'){
+    await page.locator('#brokerPrices svg').waitFor();
+    assert.equal(await page.locator('#brokerCharts svg').count(),2);
+    assert.match(await page.locator('#brokerCount').innerText(),/3,000 matched/);
+    if(process.env.CHART_PREVIEW&&width===1280)
+     await page.locator('#brokerCharts').screenshot({path:process.env.CHART_PREVIEW+'/broker-charts.png'});
+    await page.evaluate(()=>renderBrokerCharts(null));
+    assert(await page.locator('#brokerCharts').isHidden());
+   }
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
    assert(overflow<=1,tab+' viewport overflow '+overflow+' at '+width);
    assert(await page.locator('.tabs').evaluate(t=>t.scrollWidth<=t.clientWidth+1),'tabs overflow at '+width);
+   if(tab==='marketTab'&&width===390){
+    await page.click('#day');
+    assert(await calendar.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+    await page.keyboard.press('Escape');
+    await page.click('[data-expand]');
+    assert(await page.locator('#chartDialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+    await page.click('#closeChart');
+   }
    if(process.env.CHART_PREVIEW&&[1280,390].includes(width))
     await page.screenshot({path:process.env.CHART_PREVIEW+'/'+tab+width+'.png'});
   }

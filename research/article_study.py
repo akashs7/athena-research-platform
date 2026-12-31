@@ -1,6 +1,7 @@
 """Offline walk-forward study. No changes to the worker, market database or model registry."""
 import argparse
 from collections import Counter
+from decimal import InvalidOperation
 from datetime import date, datetime
 import json
 import math
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from data_platform.storage.models import ArticleVersion
 from paper.broker import Broker, Rules, events
-from paper.cross_broker import Comparison, INDEX_BPS, MIN_TICKS, OPTION_BPS
+from paper.cross_broker import Comparison, INDEX_BPS, option_flags
 from paper.decision import advance
 from paper.replay import frames
 from research.articles import paired_scores
@@ -41,8 +42,11 @@ class Verified(Comparison):
             return False
         key = contract_key(terms.expiry, terms.strike, terms.side, terms.lot)
         pair = self.samples[index]["books"].get(key)
-        return bool(pair and all(abs(a-b) <= max(MIN_TICKS*terms.tick, b*OPTION_BPS/10000)
-                                 for a, b in zip((q.bid, q.ask), pair, strict=True)))
+        try:
+            bid, ask, _ = option_flags((q.bid, q.ask), pair, terms.tick)
+            return not (bid or ask)
+        except (TypeError, ValueError, InvalidOperation):
+            return False
 
 
 def fit(history):
@@ -238,6 +242,11 @@ def main():
     days = sorted(set(args.days))
     if any(d not in calendar or session_bounds(d, calendar)[1] > datetime.now(UTC) for d in days):
         parser.error("Expected completed calendar sessions")
+    engine = market_engine(parser)
+    run_studies(days, calendar, engine)
+
+
+def market_engine(parser):
     url = os.environ.get("DATABASE_URL")
     if not url and Path("/password").is_file():
         url = URL.create("postgresql+psycopg2", username="athena", host="db",
@@ -247,6 +256,10 @@ def main():
     engine = create_engine(url, hide_parameters=True)
     if engine.dialect.name == "postgresql":
         engine = engine.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
+    return engine
+
+
+def run_studies(days, calendar, engine):
     history, results = [], []
     for day in days:
         with Session(engine) as session:

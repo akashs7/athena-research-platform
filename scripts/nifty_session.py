@@ -7,6 +7,7 @@ from pathlib import Path
 
 from data_platform.groww_client import GrowwClient, WARMUP, nifty_depth_stream
 from data_platform.storage.db import init_db, get_session
+from data_platform.storage.depth_events import DepthArchive
 from research.replay import UTC, replay, session_bounds, store, store_index
 from research.quotes import AUCTION_SOURCE, PROBE_SOURCE, recording_end
 
@@ -43,10 +44,14 @@ def main():
             with get_session() as session:
                 store_index(session, PROBE_SOURCE, observed, spot, simulated=False, start=start)
 
-        for observed, spot, books in nifty_depth_stream(
-                GrowwClient(), start, end, args.retain, diagnostic=diagnostic, observe_until=stop,
-                on_retry=archive_retry,
-                index_probe=probe if os.getenv("INDEX_PROBE_DAY") == args.day else None):
+        def recording():
+            with DepthArchive(start, end, get_session, diagnostic) as archive:
+                yield from nifty_depth_stream(
+                    GrowwClient(), start, end, args.retain, diagnostic=diagnostic, observe_until=stop,
+                    on_retry=archive_retry, depth_archive=archive,
+                    index_probe=probe if os.getenv("INDEX_PROBE_DAY") == args.day else None)
+
+        for observed, spot, books in recording():
             if Path("/heartbeat").is_dir():
                 Path("/heartbeat/pulse").touch()
             with get_session() as session:
