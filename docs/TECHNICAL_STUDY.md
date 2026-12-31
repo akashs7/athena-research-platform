@@ -5,7 +5,9 @@
 This was the highest primary-horizon accuracy. Balanced accuracy was 49.27%.
 The results do not establish a reliable edge. The final holdout remains unscored.
 
-[Downloadable HTML report with charts](../reports/2026-12-31-logistic-regression-rolling60-walk-forward-90m-50.14pct.html) · [Reproduction steps](#reproduce)
+[Logistic regression charts](../reports/2026-12-31-logistic-regression-rolling60-walk-forward-90m-50.14pct.html) · [Reproduction steps](#reproduce)
+
+[XGBoost · Expanding walk-forward · 49.76% accuracy at 90 minutes](../reports/2026-12-31-xgboost-expanding-walk-forward-90m-49.76pct.md) · [XGBoost charts](../reports/2026-12-31-xgboost-expanding-walk-forward-90m-49.76pct.html)
 
 This laptop-only comparison uses [INDmoney technical features](HISTORICAL_DATA.md).
 The 90-minute direction is primary. The 60- and 120-minute results are

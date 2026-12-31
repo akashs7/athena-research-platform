@@ -244,6 +244,8 @@ Logistic regression with a rolling 60-session walk-forward strategy achieved
 50.14% directional accuracy at 90 minutes and 49.27% balanced accuracy.
 The final 30 sessions remain reserved.
 
+[XGBoost report · Expanding walk-forward · 49.76% accuracy at 90 minutes](reports/2026-12-31-xgboost-expanding-walk-forward-90m-49.76pct.md)
+
 **P0 is [data capture and model accuracy](docs/DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy).**
 Verify market and headline capture, archive permitted article content, and
 test whether it improves 60- and 120-minute NIFTY forecasts over headline-only
