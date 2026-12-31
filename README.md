@@ -234,6 +234,18 @@ The v2 export adds eight price-based research indicators, including volatility,
 directional movement and the opening range breakout. Compare them against
 NIFTY in the Signals replay charts.
 
+The [INDmoney historical archive](docs/HISTORICAL_DATA.md) provides 250 validated
+technical-only sessions from 318 captured dates. The [walk-forward study](docs/TECHNICAL_STUDY.md)
+compares four and twelve indicators with 30 sessions reserved. Backfills never count toward
+the recorded-session milestone or establish simulated option fills.
+
+**[Training and prediction report · 31 December 2026](docs/TECHNICAL_STUDY.md)**
+Logistic regression with a rolling 60-session walk-forward strategy achieved
+50.14% directional accuracy at 90 minutes and 49.27% balanced accuracy.
+The final 30 sessions remain reserved.
+
+[XGBoost report · Expanding walk-forward · 49.76% accuracy at 90 minutes](reports/2026-12-31-xgboost-expanding-walk-forward-90m-49.76pct.md)
+
 **P0 is [data capture and model accuracy](docs/DELIVERY_PLAN.md#p0--data-capture-and-model-accuracy).**
 Verify market and headline capture, archive permitted article content, and
 test whether it improves 60- and 120-minute NIFTY forecasts over headline-only

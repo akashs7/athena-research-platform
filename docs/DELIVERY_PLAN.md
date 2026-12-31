@@ -73,6 +73,20 @@ estimates for a small regularized model. No session count guarantees an edge.
 
 ### 1. Build the session inventory and run the first comparison
 
+- [x] [Pilot historical data ingestion](HISTORICAL_DATA.md) with 30 regular
+  NIFTY sessions and one expired call sample. Verify the historical candle
+  archive against NSE and overlapping Groww observations. Keep backfills
+  separate from decision-time news and paper execution data.
+- [x] Expand [historical coverage](HISTORICAL_DATA.md) to 250 eligible sessions.
+  Retain all 68 excluded dates and validation evidence. Keep the final 30 apart.
+- [ ] Investigate opening discrepancies on 55 dates, including differences
+  between the official open and the first recorded minute. Review the 12 high
+  and three low discrepancies independently. Recheck the December 31 NSE file
+  after publication. Compare archived technical inputs against live-derived ones.
+- [x] Implement the [technical-only study](TECHNICAL_STUDY.md) with automatic
+  five-session refits, rolling and expanding logistic regression, ridge,
+  XGBoost, matched history lengths and per-indicator ablations. Keep the
+  recorded-session and option execution milestones independent.
 - [x] Add eight price-based technical indicators to the [v2 dataset](ML_DATASET.md),
   worker readings and replay charts while preserving baseline weights.
 - [ ] Verify v2 availability on recorded sessions and compare incremental value

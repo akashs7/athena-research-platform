@@ -25,6 +25,17 @@ class Base(DeclarativeBase):
     pass
 
 
+class HistoricalSession(Base):
+    """A versioned broker backfill, isolated from all observed and live candle tables."""
+    __tablename__ = "indmoney_history_1m"
+    trading_day: Mapped[date] = mapped_column(primary_key=True)
+    instrument: Mapped[str] = mapped_column(String(64), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    candles: Mapped[list] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    audit: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
 class Candle(Base):
     __tablename__ = "candles"
 
