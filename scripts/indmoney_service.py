@@ -91,11 +91,15 @@ def capture(engine, client, day, start, end, stream=None):
         time.sleep(max(0, delay - (time.monotonic() - cycle)))
 
 
-def run():
-    engine = create_engine(URL.create("postgresql+psycopg2", username="athena",
+def market_engine():
+    return create_engine(URL.create("postgresql+psycopg2", username="athena",
         password=Path("/run/db-password").read_text().strip(), host="db",
         database="athena_market"), hide_parameters=True, pool_pre_ping=True,
         connect_args={"connect_timeout": 5, "options": "-c statement_timeout=10000"})
+
+
+def run():
+    engine = market_engine()
     calendar = json.loads(Path("config/sessions.json").read_text())
     client = Client()
     blocked = None
