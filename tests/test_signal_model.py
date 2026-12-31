@@ -138,6 +138,30 @@ def test_signal_model_load_and_score_after_tuning(session):
 
     assert -1.0 <= bullish_score.score <= 1.0
     assert bullish_score.score > bearish_score.score
+    from paper.broker import Rules
+    assert bullish_score.score > Rules().threshold
+    assert bearish_score.score < -Rules().threshold
+    assert abs(model.score(_make_feature_vector(datetime.now(timezone.utc), 100, 0)).score) < .1
+
+
+def test_return_scale_uses_training_returns_and_survives_reload(session):
+    import math
+    from data_platform.storage.models import ModelWeightSnapshot
+    vectors = _seed_synthetic_history(session, n=80)
+    snapshot = retrain_weights(session, SYMBOL, horizon_minutes=90, lookback_days=365)
+    session.commit()
+    scale = snapshot.weights_json["ema_cross"]["return_rms"]
+    expected = np.sqrt(np.mean([(.01*(v.ema20-v.price))**2 for v in vectors]))
+    assert scale == pytest.approx(expected)
+    model = SignalModel.load(session, SYMBOL)
+    result = model.score(vectors[0])
+    assert result.score == pytest.approx(math.tanh(result.raw))
+    assert result.raw*scale == pytest.approx(.01*(vectors[0].ema20-vectors[0].price), abs=.0001)
+    session.add(ModelWeightSnapshot(symbol=SYMBOL, bias=.005, weights_json={},
+        created_at=datetime.now(timezone.utc)+timedelta(seconds=1), horizon_minutes=90,
+        train_score=0, n_samples=80, feature_version=settings.feature_version))
+    session.commit()
+    assert SignalModel.load(session, SYMBOL).score(vectors[0]).score == pytest.approx(math.tanh(.005))
 
 
 def test_signal_model_falls_back_to_equal_weights_when_untuned(session):

@@ -2,11 +2,12 @@
 
 **First release:** run a NIFTY intraday long-option paper bot on the home server with ₹1,00,000 virtual cash. From a phone or laptop, see why it traded or waited, inspect net results, and stop it safely. Closing the browser must not stop the worker. The paper deployment must have no broker order path.
 
-## Current priorities · 30 December 2026
+## Current priorities · 31 December 2026
 
-[Deployment #9](https://github.com/akashs7/athena-research-platform/actions/runs/52579753188)
-is running on the home server. Paper entries remain paused. See the
-[session review](STATUS.md) for the failed checks and their timing.
+Paper entries remain paused. The [December 31 deployment](https://github.com/akashs7/athena-research-platform/actions/runs/52920265397)
+stopped at the recording-window guard. Verify production capture after rollout
+of [event reconciliation and grading](https://github.com/akashs7/athena-research-platform/pull/13).
+Prepare the [signal weight experiments](#signal-weight-experiments-and-ml-training) while sessions accumulate.
 
 ### P0 — Data capture and model accuracy
 
@@ -54,6 +55,128 @@ place if the evidence is inconclusive.
 - [x] Evaluate US VIX, S&P 500 and headline sentiment separately and together on two reconstructed sessions.
 - [ ] Evaluate captured external inputs on new complete sessions and quantify missing coverage before changing weights.
 - [ ] Keep phone acceptance and recovery drills open. Broader operations work and Telegram remain on hold.
+
+## Signal weight experiments and ML training
+
+**Goal.** Learn how much each signal contributes to NIFTY direction over 90 minutes.
+Evaluate 60 and 120 minutes as secondary horizons. Separately measure whether those
+predictions improve simulated option results after costs. These are planning
+estimates for a small regularized model. No session count guarantees an edge.
+
+| Milestone | Evidence to collect | Deliverable |
+|---|---|---|
+| Now | Every completed session | Build the dataset export, baseline replay and training pipeline |
+| 30 recorded sessions | First weight comparison, even if some days are incomplete | Publish the inclusion report, fixed-weight results and limitations |
+| 60–90 usable sessions | Roughly 3–4.5 trading months at 20 usable days per month | Working prototype with automatically refitted weights and out-of-sample predictions |
+| 120–180 usable sessions | Roughly 6–9 trading months, including a new untouched final block of 30 | Assess a frozen training recipe for server paper evaluation |
+| 60 additional forward sessions | New observations after deployment, tracked separately from historical testing | M7 review against the unchanged baseline. Extend if trades are sparse |
+
+### 1. Build the session inventory and run the first comparison
+
+- [x] Add eight price-based technical indicators to the [v2 dataset](ML_DATASET.md),
+  worker readings and replay charts while preserving baseline weights.
+- [ ] Verify v2 availability on recorded sessions and compare incremental value
+  by indicator family before promoting any fitted model.
+- [x] [Export point-in-time research data](ML_DATASET.md) with indicator availability,
+  session grades, quote evidence, horizon-specific labels and exclusion counts.
+  The December 28–30 sample has 659 diagnostic 90-minute technical windows and
+  no full-model training windows. All three dates require capture review.
+- [ ] Count unique completed, non-simulated trading dates after closing audits. On the
+  30th recorded date, run one reproducible comparison keyed by the dataset and
+  experiment versions. Display recorded, direction-eligible and execution-eligible
+  counts separately. The 30-row guard in [tuning.py](../research/tuning.py) does
+  not measure days. Backfills and repeated runs must not inflate the recorded count.
+- [ ] For direction research, require complete index windows, decision-time features,
+  fresh archived FinBERT when required, and matured labels within the same session.
+  Record exclusions and missing signal coverage. Grade A days are candidates for
+  execution testing, subject to quote validation at every entry and exit. Keep
+  grade B diagnostic results separate. Review C and D days for capture issues.
+  Do not fill gaps with future data. Report insufficient evidence when needed.
+- [ ] Freeze the current model snapshot as the control. Compare equal weights,
+  equal shares by signal family, and one-at-a-time 0.5× and 1.5× weight changes
+  with the same total absolute weight. Preserve the FinBERT requirement and
+  missing-input policy. Hold entry thresholds, costs and execution rules fixed.
+  Report contribution, coverage, abstentions and changes in decisions per indicator.
+- [ ] If all 30 days qualify, use the earliest 15 for development, the next 5
+  for selection and the last 10 for an exploratory test. If fewer qualify,
+  report descriptive comparisons and defer that split until 30 qualify.
+  Retire inspected test dates from future final holdouts.
+
+### 2. Learn and update weights automatically
+
+- [x] Correct the fractional-return scale for new ridge fits. Preserve stored
+  scores, the equal-weight fallback and the paper entry threshold. Validate
+  the new scale on held-out sessions before considering promotion.
+- [ ] Extend [ridge fitting](../research/tuning.py) and the [as-of scorer](../research/signal_model.py)
+  with a recorded-session dataset. Predict 90-minute forward returns and score
+  direction. Fit scaling, missing-value handling and coefficients on earlier
+  training data only. Save bias, per-signal weight, mean, standard deviation,
+  feature order, horizon, training cutoff and data version.
+- [ ] Use [chronological splits](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html)
+  grouped by whole trading dates. At 60 usable dates start with 40 training,
+  10 validation and 10 test dates. Advance the cutoff in five-session blocks.
+  Refit automatically after every five new usable sessions, using only labels
+  known at the cutoff. Compare expanding history with a rolling 60-session window
+  once available. Select the recipe on validation dates. Simulate the same update
+  schedule in historical tests without looking at later outcomes.
+- [ ] Treat overlapping minute labels as correlated. Report directional accuracy,
+  balanced accuracy, call count, abstentions, signal coverage and session-block
+  uncertainty. Compare paired differences by session, expiry proximity, trend
+  and volatility. Plot learning curves at 30, 60, 90 and 120+ eligible dates.
+  Expand the sample when confidence intervals are wide or a few days dominate.
+- [ ] Before opening the final 30-session holdout, freeze the update rule,
+  baseline, required improvement, acceptable drawdown and minimum trade coverage.
+  Compare net expectancy, fees, slippage, missed fills, unresolved exits and
+  drawdown under identical execution assumptions. Require reproducible replay,
+  no unresolved exposure and improvement that survives realistic costs. Keep
+  the baseline if results are inconclusive. Use new dates after any retuning.
+
+### 3. Train separately on the laptop
+
+- [x] Export a read-only, versioned dataset from the home server over SSH.
+  Include Parquet features, availability times, contract terms, validated quotes,
+  labels, session grades and a manifest with hashes and session dates. Exclude
+  credentials and raw publisher content unless transfer is permitted.
+- [ ] Freeze chronological split dates when enough eligible sessions exist.
+- [ ] Create a separate training environment and command on the RTX 5070 Ti
+  laptop (about 12 GB VRAM). Run a CUDA smoke test and record package versions,
+  GPU memory use, seed, commit and dataset hash. Keep CPU ridge as the reference.
+  Benchmark GPU batches for FinBERT and a small regularized neural candidate
+  only when learning curves support more complexity. Compare on identical dates.
+- [ ] Trigger a local training job when a new eligible export is available.
+  Resume after laptop downtime without blocking capture. Produce a versioned
+  candidate, metrics, weight changes and reference predictions. Keep training
+  dependencies out of the recorder and paper worker images.
+
+### 4. Serve approved weights on the home server
+
+- [ ] Transfer the candidate and manifest to staging. Verify integrity, feature
+  version, training cutoff, finite coefficients, positive scales, active sentiment
+  weight and laptop/server prediction parity. Import compatible linear weights
+  into a separate candidate registry. The existing scorer selects the newest
+  snapshot, so publishing unapproved candidates there would change the baseline.
+  A nonlinear model needs a separately tested inference path.
+- [ ] Pin the approved snapshot before market open. Log its ID and contributions
+  with every decision. Run a shadow comparison, then use an isolated paper
+  account with the existing risk controls and no live order path. Record every
+  model update and support rollback to the previous approved version. Automate
+  candidate generation while keeping promotion subject to review. Start the
+  [M7 forward review](#m7--evaluate-before-risking-capital) on new sessions.
+
+### 5. Evaluate Groww historical data
+
+- [ ] Verify access, retention rights and actual date coverage before budgeting.
+  [Groww pricing](https://groww.in/trade-api) advertises up to three months of
+  history. The [backtesting API](https://groww.in/trade-api/docs/curl/backtesting)
+  describes data from 2020 and a 30-day request window for one-minute candles.
+  Test a recent date, a date older than three months and an expired NIFTY option.
+  Record what the account can retrieve.
+- [ ] Import candles into a separate historical dataset for technical pretraining,
+  market regime coverage and indicator warm-up. Compare against local candles on
+  overlapping dates and measure the incremental benefit on untouched recorded
+  sessions. Never use backfilled candles as original quotes, depth, broker
+  receipt times or decision-time news. Keep the same recorded-session milestones
+  for the full model and paper execution.
 
 ## Milestone sequence
 

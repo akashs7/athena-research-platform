@@ -97,7 +97,7 @@ def snapshot(session, start, now, decide):
         news = Context(recent(session, day, now-NEWS_TTL, now)).finbert_at(now)
         session.info["finbert"] = news
         session.info["visible"]["finbert"] = news["observed"] if news else None
-    return inputs(session, now, decide, ticks, rows, False)
+    return inputs(session, now, decide, ticks, rows, False, session_start=start)
 
 
 def summary(conn, day):

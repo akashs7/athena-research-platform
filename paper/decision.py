@@ -1,14 +1,17 @@
 """Shared point-in-time inputs and paper execution policy."""
 from hashlib import sha256
 
+from data_platform.features.pipeline import opening_range
+
 from paper.readiness import paired_books
 from paper.broker import Book, paise
 from research.replay import MINUTE, quality, signal_at, utc
 
 
-def inputs(session, now, decide, ticks, rows, simulated, *, validation=None):
+def inputs(session, now, decide, ticks, rows, simulated, *, validation=None, session_start=None):
     session.info.pop("signal", None)
     bars, spot = [], None
+    opening = None
     recent = []
     boundary = now.replace(second=0, microsecond=0)
     for tick in ticks:
@@ -23,6 +26,8 @@ def inputs(session, now, decide, ticks, rows, simulated, *, validation=None):
         if not decide or minute >= boundary or event < minute:
             continue
         if not bars or bars[-1]["ts"] != minute:
+            if len(bars) == 15 and bars[0]["ts"] == session_start:
+                opening = opening_range(bars, session_start)
             if bars and (minute-bars[-1]["ts"] != MINUTE or bars[-1]["event"].second < 50):
                 bars.clear()
             bars.append(dict(ts=minute, open=tick.price, high=tick.price, low=tick.price, volume=0))
@@ -31,7 +36,7 @@ def inputs(session, now, decide, ticks, rows, simulated, *, validation=None):
                    low=min(tick.price, bar["low"]), event=event)
     score = None
     if bars and bars[-1]["ts"] == boundary-MINUTE and bars[-1]["event"].second >= 50:
-        score = signal_at(session, now, bars, simulated)
+        score = signal_at(session, now, bars, simulated, session_start=session_start, opening=opening)
     latest = {}
     session.info["quality"] = {}
     for q, c in rows:

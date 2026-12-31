@@ -56,7 +56,7 @@ def test_audit_reconciles_paused_irregular_clock_and_detects_drift():
 
 
 def test_gap_cancels_replay_pending_order(monkeypatch):
-    monkeypatch.setattr("paper.decision.signal_at", lambda *args: .9)
+    monkeypatch.setattr("paper.decision.signal_at", lambda *args, **kwargs: .9)
     ledger = create_engine("sqlite://")
     broker = Broker(ledger, "test", Rules(), simulated=False)
     with Session(market_data()) as session:

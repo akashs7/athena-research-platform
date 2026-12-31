@@ -53,7 +53,8 @@ def main() -> None:
                 session.flush()
                 print(
                     f"{symbol}: retrained on {snapshot.n_samples} samples, "
-                    f"R^2={snapshot.train_score:.3f}, snapshot id={snapshot.id}"
+                    f"R^2={snapshot.train_score:.3f}, snapshot id={snapshot.id}, "
+                    f"training return RMS={next(iter(snapshot.weights_json.values()))['return_rms']:.6g}"
                 )
             except InsufficientDataError as e:
                 print(f"{symbol}: skipped -- {e}")

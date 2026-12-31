@@ -158,6 +158,14 @@ def retrain_weights(
     )
     y = np.array(ys, dtype=float)
 
+    # A fractional return cannot be compared directly with a bounded conviction
+    # threshold. Use training-only RMS without centering, preserving the sign
+    # and zero of expected return. Ridge is linear in its targets.
+    return_rms = float(np.sqrt(np.mean(np.square(y))))
+    if not np.isfinite(return_rms) or return_rms <= 0 or np.ptp(y) == 0:
+        raise InsufficientDataError("Need finite, varying forward returns")
+    y = y / return_rms
+
     means = np.nanmean(X_raw, axis=0)
     X_raw = np.where(np.isnan(X_raw), means, X_raw)
     stds = X_raw.std(axis=0)
@@ -174,7 +182,8 @@ def retrain_weights(
     r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
 
     weights_json = {
-        name: {"weight": float(w), "mean": float(m), "std": float(s)}
+        name: {"weight": float(w), "mean": float(m), "std": float(s),
+               "return_rms": return_rms}
         for name, w, m, s in zip(names, weights, means, stds)
     }
 
