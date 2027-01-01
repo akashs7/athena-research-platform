@@ -160,8 +160,12 @@ Off by default. For an approved pilot, set `INDMONEY_RESEARCH=1` in the
 recorder Compose environment **outside recording hours** before creating the
 INDmoney container. Do not restart during recording. No second login or token
 file is needed: the background collector uses a separate HTTP session with the
-recorder's in-memory token and the same F&O instrument list. The account's
-free-tier permissions and shared rate limits have not been verified.
+recorder's in-memory token and the same F&O instrument list. The
+[after-hours check](STATUS.md) verified access to the sampled endpoints.
+[INDmoney's published limits](https://api-docs.indstocks.com/conventions/)
+list five requests per second and 100,000 per day for each of the data and
+quote categories. The two chain calls per minute add 750 data calls per
+regular session. Check concurrent traffic and throttling during the pilot.
 
 - During the approved session, request the nearest two NIFTY expiries once
   per minute with `strike_count=10` per side of ATM. Migration `0010` or the
@@ -170,6 +174,11 @@ free-tier permissions and shared rate limits have not been verified.
   `snapshot.partial`, `missing_fields`, request-to-receipt delays and the
   independent recorder's three-second cadence. A partial row is not full
   coverage. HTTP 4xx stops chain polling for that run without logging in again.
+  The [chain contract](https://api-docs.indstocks.com/utility/) implies 21
+  distinct strikes and 21 complete CE/PE pairs. Check `strike_count` and
+  `paired_strikes` separately. Inspect `missing_legs` for absent sides and
+  `missing_strikes` for gaps inside the returned span against the expiry
+  master. Completeness does not establish quote freshness or liquidity.
 - Leave the service running through five minutes after a regular close and
   completion of the [history fetch](HISTORICAL_DATA.md#research-context).
   Check `INDmoney research` logs for missing instruments, rejected requests

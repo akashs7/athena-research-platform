@@ -90,14 +90,14 @@ def folds(days):
         yield days[:stop], days[stop:stop+STEP]
 
 
-def predict(train, test, horizon, ablate):
+def predict(train, test, horizon, ablate, features=FEATURES):
     from sklearn.linear_model import LogisticRegression, Ridge
     from sklearn.preprocessing import StandardScaler
     from xgboost import XGBClassifier
 
     scale = StandardScaler()
-    x = scale.fit_transform(train[FEATURES])
-    future = scale.transform(test[FEATURES])
+    x = scale.fit_transform(train[features])
+    future = scale.transform(test[features])
     y = train[f"direction_{horizon}"].to_numpy()
     if len(np.unique(y)) < 2:
         raise ValueError("Both directions required in training")
@@ -106,8 +106,8 @@ def predict(train, test, horizon, ablate):
     predictions["ridge"] = np.sign(ridge.predict(future))
     specs = {"logistic_4":slice(4),"logistic_12":slice(None)}
     if ablate:
-        for i,name in enumerate(FEATURES):
-            specs["without_"+name] = np.arange(len(FEATURES)) != i
+        for i,name in enumerate(features):
+            specs["without_"+name] = np.arange(len(features)) != i
     fit = dict(mean=scale.mean_.tolist(),std=scale.scale_.tolist())
     probabilities = {}
     for name,columns in specs.items():
@@ -178,17 +178,17 @@ def paired(scores, reference):
     return dict(delta=float(delta.mean()),interval95=np.quantile(means,[.025,.975]).tolist())
 
 
-def rolling_model(training, target, days):
+def rolling_model(training, target, days, features=FEATURES):
     from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
 
     recent = training.loc[training.day.isin(days)]
     rolling = make_pipeline(StandardScaler(),LogisticRegression(max_iter=500))
-    return rolling.fit(recent[FEATURES],recent[target])
+    return rolling.fit(recent[features],recent[target])
 
 
-def calibrate(out):
+def calibrate(out, classifiers=CLASSIFIERS):
     """Each fold can use only earlier out-of-sample calls with mature labels."""
     from sklearn.isotonic import IsotonicRegression
     from sklearn.linear_model import LogisticRegression
@@ -196,7 +196,7 @@ def calibrate(out):
 
     truth = (out.truth.to_numpy() == 1).astype(int)
     report = {}
-    for name in CLASSIFIERS:
+    for name in classifiers:
         raw = out[f"p_up_{name}"].to_numpy(dtype=float)
         p = np.clip(raw,1e-7,1-1e-7)
         logits = np.log(p/(1-p)).reshape(-1,1)

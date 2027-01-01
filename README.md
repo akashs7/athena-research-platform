@@ -20,11 +20,19 @@ The nominal 80% interval covered 77.22% of outcomes. The best 90-minute
 directional accuracy remained 50.14%. All 30 reserved dates remain unscored.
 See the [matched study instructions](docs/TECHNICAL_STUDY.md#reproduce).
 
-**Next: [V4 feature comparisons](docs/TECHNICAL_STUDY.md#v4-feature-comparisons).**
+**[V4 feature comparisons](docs/TECHNICAL_STUDY.md#v4-feature-comparisons)**
+
+[V4 walk-forward dashboard](reports/2027-01-01-v4-walk-forward-xgboost-india-vix-90m-51.20pct.html) ·
+XGBoost with India VIX reached 51.20% at 90 minutes. The improvement over
+technical XGBoost was inconclusive.
+
 The [INDmoney collector](docs/OPERATIONS.md#indmoney-research-capture) can
 sample live NIFTY option chains and request futures and India VIX candles
-after close using one recorder login. It is off by default. Account access
-and data coverage still need verification; there are no V4 results yet.
+after close using one recorder login. It is off by default. The
+[after-hours account check](docs/STATUS.md) returned both option expiries,
+current and expired futures and India VIX. The [historical backfill](docs/HISTORICAL_DATA.md#v4-context-backfill)
+covered the 250 eligible V3 dates. The [matched V4 experiments](docs/V4_FORECASTS_2027-01-01.md)
+found no reliable advantage from adding futures or India VIX. Live coverage remains open.
 
 ## Last reported server status · 30 December 2026
 

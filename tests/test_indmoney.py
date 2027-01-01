@@ -120,6 +120,39 @@ def test_chain_receipt_contract_and_partial_metrics(monkeypatch):
             metrics.chain_snapshot(packet, expiry, expected)
 
 
+def test_chain_requires_unique_paired_strikes_even_with_42_legs():
+    expiry = datetime(2027,1,5).date()
+    expected, strikes = {}, {}
+    for i in range(22):
+        strike = 24500 + 50*i
+        pair = {}
+        for j,side in enumerate(("ce","pe")):
+            code = str(100+2*i+j)
+            expected[strike,side.upper()] = dict(code="NFO_"+code)
+            pair[side] = dict(security_id=code, oi=0, previous_oi=0, volume=0, iv=0,
+                              last_price=1, previous_close_price=1, top_bid_price=1,
+                              top_ask_price=2, top_bid_quantity=1, top_ask_quantity=1,
+                              greeks=dict.fromkeys(metrics.GREEKS,0))
+        strikes[str(strike)] = pair
+    packet = dict(status="success",data=dict(expiry=str(expiry),underlying_ltp=25000,strikes=strikes))
+    extra = strikes.pop("25550")
+    assert not metrics.chain_snapshot(packet,expiry,expected)["partial"]
+    strikes["25550"] = extra
+    middle = strikes.pop("25000")
+    snapshot = metrics.chain_snapshot(packet,expiry,expected)
+    assert snapshot["paired_strikes"] == 21 and snapshot["partial"]
+    assert snapshot["missing_strikes"] == [25000]
+    strikes["25000"] = middle
+    del strikes["24500"]["ce"], strikes["25550"]["pe"]
+    snapshot = metrics.chain_snapshot(packet,expiry,expected)
+    assert len(snapshot["legs"]) == 42 and snapshot["partial"]
+    assert snapshot["paired_strikes"] == 20
+    assert snapshot["missing_legs"] == [{"strike":24500,"side":"CE"},{"strike":25550,"side":"PE"}]
+    strikes["25000.00"] = {"ce":strikes["25000"].pop("ce")}
+    with pytest.raises(ValueError, match="Duplicate strike"):
+        metrics.chain_snapshot(packet,expiry,expected)
+
+
 def test_chain_schedule_nearest_two_expiries_no_catch_up(monkeypatch):
     db = create_engine("sqlite://")
     clock = Mock()

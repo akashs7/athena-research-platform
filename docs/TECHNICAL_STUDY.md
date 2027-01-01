@@ -194,7 +194,8 @@ interval can cover more observations simply by getting wider.
 
 ## V4 feature comparisons
 
-Planned experiments, not a new export format or completed results. Each of
+[V4.1, V4.2 and an exploratory combined run](V4_FORECASTS_2027-01-01.md)
+are complete. V4.3–V4.6 remain planned. Each of
 V4.1–V4.5 adds **one group** to the original technical inputs, not to the
 previous experiment. Keep model settings, labels and refit dates fixed within
 each pair. Retain the unchanged V3 range forecasts as separate benchmarks.

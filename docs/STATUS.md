@@ -1,5 +1,67 @@
 # Project Status
 
+## 1 January 2027 · Matched V4 development results
+
+[ATH-032/050 comparison](V4_FORECASTS_2027-01-01.md) reproduced V3 and
+tested futures, India VIX and both on 180 forward dates. No eligible
+development windows were lost. The original 30 reserved dates remain unscored.
+XGBoost with VIX reached 51.20% at 90 minutes, but the paired improvement
+interval included zero. None of the added inputs improved the technical
+tree's total range or first-hit accuracy at the primary horizon.
+
+Verified predictions, calibration rows, original range metrics and training
+cutoffs. The suite passed 212 tests with one skip. Keep the paper score
+unchanged. Next evaluate ATH-118 and verify prospective capture (ATH-006).
+
+## 1 January 2027 · V4 futures and India VIX backfill
+
+ATH-014/015 and ATH-033. The [context archive](HISTORICAL_DATA.md#v4-context-backfill)
+matched all 250 eligible V3 sessions from September 18, 2025 to December 29,
+2026. The server stored 281,242 one-minute candles in 750 instrument-days.
+The derived laptop dataset ID is
+`3b250b45da99ea5ae6d72a1c41f7c3c81ed3362a6c1b23e072a45ee925d1c74a`.
+
+| Series | Bars | Full dates | Positive volume minutes |
+|---|---:|---:|---:|
+| Front NIFTY future | 93,750 | 250 | 93,750 |
+| Next NIFTY future | 93,750 | 250 | 89,943 |
+| India VIX | 93,742 | 242 | Not applicable |
+
+The eight absent VIX observations were all at 09:15 IST in 2026 on July 17,
+August 6, 17 and 21, and September 1, 4, 15 and 18. They remain missing.
+All six features were present after warm-up on 58,520 / 51,920 / 45,320
+eligible development windows at 60 / 90 / 120 minutes. Checks covered source
+digests, monthly rolls, file hashes, and exact clocks on all 82,500
+development rows. The 30 reserved sessions were packaged but not scored.
+
+Next compare V4.1 and V4.2 separately on matched dates. Historical OHLCV
+has no futures OI or receipt times. The live chain pilot and ATH-006 remain open.
+
+## 1 January 2027 · After-hours INDmoney capability check
+
+ATH-006 and ATH-014–017. At 20:03 IST the read-only probe used one login
+after checking the recorder was idle. No raw responses were persisted.
+Today's independent recorder had 7,500 snapshots, a median interval of
+3.0 seconds and no consecutive gap over six seconds with research off.
+This measures cadence only. Independent price reconciliation remains open.
+
+| Probe | Result |
+|---|---|
+| NIFTY chains expiring January 5 and 12 | 21 matched call-put pairs each. All 84 legs had nonzero OI, volume, IV, delta, gamma, theta, vega and top bid and ask prices. |
+| January 1 futures expiring January 25 and February 23 | 375 one-minute candles each, with positive volume in 375 and 359 minutes respectively. |
+| Expired NIFTY September 30, 2025 future on September 18, 2025 | 375 one-minute bars, all with positive volume. |
+| India VIX on January 1, 2027 and September 18, 2025 | 375 one-minute bars each. The unique NSE master match was `NIDX_40000107`. Volume was zero. |
+
+The sampled candles had no `oi` field. Historical futures volume and VIX
+are candidates for V4.1 and V4.2. Verify coverage by contract and date
+before expanding. After-hours chain snapshots do not establish intraday
+freshness, reliable Greeks, executable prices or concurrent rate capacity.
+
+The pair check passed on both API samples. An additional check for skipped
+interior strikes was tested on fixtures after the probe. No collector rollout,
+database migration, account setting change or paper activation occurred.
+Next run the [controlled pilot](OPERATIONS.md#indmoney-research-capture).
+
 ## 1 January 2027 · INDmoney research capture (ATH-014–017)
 
 Implemented [opt-in collection](OPERATIONS.md#indmoney-research-capture) for
@@ -8,9 +70,8 @@ Offline fixtures and SQLite verified the shared login path, partial data,
 receipt cutoffs and history retrieval after a denied option-chain request.
 Migration `0010` passed an in-memory upgrade and rollback check.
 
-Not deployed or tested against the account. Verify free-tier access, fields,
-rate limits and independent quote coverage in an approved session before
-matched feature comparisons. ATH-006 remains open; no paper or model changes.
+The collector remains undeployed. See the subsequent after-hours check above
+for endpoint access. Verify concurrent collection in an approved session.
 
 ## 31 December 2026 · V3 historical evaluation
 

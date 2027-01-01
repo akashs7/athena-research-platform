@@ -25,10 +25,10 @@ Do not wait for model selection to begin collecting data.
 
 The original starting queue is below. The [V3 comparison](V3_FORECASTS_2026-12-31.md)
 is complete. Next validate [INDmoney research capture](OPERATIONS.md#indmoney-research-capture)
-alongside ATH-006. Before interval calibration or a new model, compare futures
-volume, India VIX and option positioning separately against unchanged V3
-benchmarks on matched windows. Report missing coverage and keep the reserved
-dates out of model selection. Use new dates for observations unavailable in history.
+alongside ATH-006. Futures and India VIX comparisons are complete. Calibrate
+the original scaled intervals while collecting prospective option data.
+Compare positioning against unchanged V3 benchmarks on matched windows.
+Keep reserved dates out of model selection.
 
 | Order | ID | Work | Evidence to collect |
 |---:|---|---|---|
@@ -60,15 +60,17 @@ joins and quality checks (ATH-032/033) before evaluating combined sources.
    cadence. Confirm the after-close fetch before scheduling further sessions.
 2. **Build coverage reports and backfills (ATH-014/015, ATH-033).** Report
    missing instruments, minutes, stale fields and rejected rows by session.
-   Test older futures by expiry and trading symbol, and India VIX by verified
-   index identifier, before expanding to the V3 development dates.
+   The [January 1 backfill](HISTORICAL_DATA.md#v4-context-backfill) covered
+   the original 250 V3 dates. [V4.1 and V4.2](V4_FORECASTS_2027-01-01.md)
+   were evaluated separately on 220 development dates. Keep the 30 reserved
+   dates out of selection and proceed with ATH-118 alongside live capture checks.
 3. **Extend prospective capture (ATH-014, ATH-018).** Verify futures OI in
    the streaming feed. Collect constituent observations with dated membership
    before computing breadth. Never substitute today's constituents for past ones.
 4. **Compare feature groups (ATH-032, ATH-050).** Run the
    [V4 study](TECHNICAL_STUDY.md#v4-feature-comparisons) as sources qualify.
    Do not delay historical comparisons while waiting for live chain history.
-   Revisit interval calibration and model architecture after this comparison.
+   Revisit model architecture after the remaining comparisons.
 
 ### Range forecasting
 

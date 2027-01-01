@@ -44,13 +44,22 @@ def chain_snapshot(payload, expiry, expected):
     legs = []
     seen = set()
     missing = set()
+    strikes = set()
+    missing_legs = []
+    paired = 0
     for key, pair in data["strikes"].items():
         strike = float(key)
         if not math.isfinite(strike) or strike <= 0:
             raise ValueError("Invalid strike")
+        if strike in strikes:
+            raise ValueError("Duplicate strike")
+        strikes.add(strike)
+        if pair.get("ce") and pair.get("pe"):
+            paired += 1
         for side in ("ce", "pe"):
             leg = pair.get(side)
             if not leg:
+                missing_legs.append(dict(strike=strike, side=side.upper()))
                 continue
             code = "NFO_" + str(leg["security_id"])
             contract = expected.get((strike, side.upper()))
@@ -72,8 +81,14 @@ def chain_snapshot(payload, expiry, expected):
                              trading_symbol=leg.get("trading_symbol"), **fields))
     if not any(leg[k] is not None for leg in legs for k in ("oi", "iv", "volume")):
         raise ValueError("No option research metrics")
-    partial = bool(missing) or len(legs) != 2 * (2 * STRIKE_COUNT + 1)
-    return dict(underlying_ltp=spot, legs=legs, partial=partial, missing_fields=sorted(missing))
+    required = 2 * STRIKE_COUNT + 1
+    # An extra outer strike must not conceal a hole in the returned ladder.
+    low, high = min(strikes), max(strikes)
+    missing_strikes = sorted({strike for strike, _ in expected if low < strike < high} - strikes)
+    partial = bool(missing or missing_strikes) or len(strikes) != required or paired != required
+    return dict(underlying_ltp=spot, legs=legs, partial=partial, missing_fields=sorted(missing),
+                strike_count=len(strikes), paired_strikes=paired, missing_legs=missing_legs,
+                missing_strikes=missing_strikes)
 
 
 def capture_chain(engine, client, expiry, expected, start, end):

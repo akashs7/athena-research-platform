@@ -17,7 +17,7 @@ LEVELS_BPS = (10, 25, 50, 75, 100)
 TARGETS = ("max_up_return", "max_down_return", "future_range", "return")
 
 
-def forecasts(frame):
+def forecasts(frame, *, tree_features=None):
     """Match the samples across horizons so touch probabilities share a denominator."""
     days = sorted(frame.day.unique())
     eligible = frame[[f"eligible_{h}" for h in HORIZONS]].all(axis=1)
@@ -39,13 +39,25 @@ def forecasts(frame):
         test = sample.loc[sample.day.isin(future)]
         if train[f"matures_{max(HORIZONS)}"].max() >= test["at"].min():
             raise ValueError("Training target overlaps evaluation")
-        for slot, current in test.groupby("slot"):
-            prior = train.loc[train.slot == slot]
+        if tree_features is not None:
+            from sklearn.tree import DecisionTreeRegressor
+
+            # One partition for every horizon preserves nested touch probabilities.
+            tree = DecisionTreeRegressor(max_depth=4,min_samples_leaf=500,random_state=42)
+            tree.fit(train[tree_features],train[columns])
+            train_group = tree.apply(train[tree_features])
+            test_group = tree.apply(test[tree_features])
+            methods = ("tree",)
+        else:
+            train_group, test_group = train.slot, test.slot
+            methods = ("historical", "volatility_scaled")
+        for slot, current in test.groupby(test_group):
+            prior = train.loc[train_group == slot]
             if prior.empty:
                 raise ValueError("No earlier observations for forecast time slot")
             history = prior[columns].to_numpy()
-            for method in ("historical", "volatility_scaled"):
-                if method == "historical":
+            for method in methods:
+                if method != "volatility_scaled":
                     values = history
                     scale = np.ones(len(current))
                 else:
