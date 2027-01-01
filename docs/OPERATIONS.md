@@ -156,9 +156,11 @@ performance undefined. No settings are applied to the worker.
 
 ### INDmoney research capture
 
-Off by default. For an approved pilot, set `INDMONEY_RESEARCH=1` in the
-recorder Compose environment **outside recording hours** before creating the
-INDmoney container. Do not restart during recording. No second login or token
+Off by default. For a one-session pilot, use the approved IST session date,
+for example `INDMONEY_RESEARCH=2027-01-04`, in the recorder Compose environment.
+`0` disables research and `1` enables every approved session. A dated value
+does not repeat on subsequent days. Apply changes **outside recording hours**
+before creating the INDmoney container. Do not restart during recording. No second login or token
 file is needed: the background collector uses a separate HTTP session with the
 recorder's in-memory token and the same F&O instrument list. The
 [after-hours check](STATUS.md) verified access to the sampled endpoints.
@@ -185,6 +187,37 @@ regular session. Check concurrent traffic and throttling during the pilot.
   and bar counts. Do not run the standalone history CLI concurrently.
 - If primary coverage degrades, disable the flag for the next session.
   These observations are not independent fill evidence or paper inputs.
+
+#### One-session pilot checklist
+
+1. Release the reviewed commit using the [guarded rollout](DEPLOY.md) with
+   research off. Confirm that the worker is paused and flat, and that the
+   existing recorder is in standby. Do not bypass the deployment window.
+2. With explicit approval, from `~/athena-postgres/recorder` outside the
+   protected window, set the date for just the INDmoney service. For example:
+
+   ```sh
+   INDMONEY_RESEARCH=2027-01-04 docker compose up -d --no-deps --no-build indmoney
+   docker compose exec -T indmoney printenv INDMONEY_RESEARCH
+   ```
+
+   This override is not persistent across Compose recreations. Check the date
+   again after any release. To cancel before the session, repeat with `0`.
+3. Check for the two expected expiries at startup. After the history fetch
+   (normally shortly after 15:35 IST), inspect
+   `docker compose logs --since 1h indmoney | grep indmoney_research_quality`.
+   Missing output is **not** a pass. The JSON `review` list flags:
+   - `chain_coverage`: fewer than two expiries, incomplete request minutes
+     or receipts crossing the minute boundary. Inspect `missing_field_minutes`,
+     `first_missing_ist`, `invalid_clock` and `p95_latency_ms` by expiry.
+   - `quote_timing`: fewer than 7,500 receipts in a regular session, gaps
+     over six seconds including session edges, or requests outside 0–1.5 s.
+   - `history_coverage`: the current fetch did not archive two futures and
+     India VIX with 375 bars each. Special sessions skip this fetch.
+4. After the closing audit, compare the pilot with the research-off baseline
+   using `python -m research.session_quality 2027-01-01 2027-01-04` in the
+   validation container. Review both price and event comparisons. An empty
+   `review` list alone does not verify prices, market freshness or trading readiness.
 
 ## Event comparison and session grades
 

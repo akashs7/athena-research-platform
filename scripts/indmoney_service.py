@@ -13,11 +13,17 @@ from data_platform.indmoney import Client, LoginRejected, contracts, normalize
 from data_platform.storage.models import BrokerSnapshot, InstrumentVersion, QuoteSample, IndependentDepth
 from data_platform.storage.indmoney_events import IndependentStream
 from research.quotes import contract_key
+from research.indmoney_quality import QUOTE_INTERVAL
 from research.replay import IST, UTC, session_bounds
 from scripts.indmoney_metrics import research_capture
 
 CREDENTIALS = Path("/run/indmoney/credentials.json")
-INTERVAL = 3
+INTERVAL = QUOTE_INTERVAL
+
+
+def research_enabled(day):
+    # The caller has already checked the IST day against the session calendar.
+    return os.getenv("INDMONEY_RESEARCH", "0") in ("1", day)
 
 
 def extend_selection(front, selected, price):
@@ -126,7 +132,7 @@ def run():
                                     print("INDmoney depth unavailable", type(exc).__name__)
                             metrics = nullcontext()
                             master = None
-                            if os.getenv("INDMONEY_RESEARCH") == "1":
+                            if research_enabled(day):
                                 rows = [row for row in client.instruments("fno")
                                         if row["EXCH"] == "NSE" and row["INSTRUMENT_NAME"] in ("OPTIDX", "FUTIDX")
                                         and (row.get("UNDERLYING_SCRIP_NAME") or "").strip().upper() == "NIFTY"]

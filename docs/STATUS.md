@@ -1,5 +1,14 @@
 # Project Status
 
+## 1 January 2027 · Track A pilot preparation (ATH-006, ATH-016/017, ATH-033)
+
+Added a [one-session setting and automated coverage report](OPERATIONS.md#one-session-pilot-checklist)
+for the proposed 4 January pilot. Local checks: 215 Python tests passed,
+session metrics and rollout shell syntax passed, and the deployment preview
+built without SSH. These checks do not establish server state or live coverage.
+Compare with the 1 January research-off baseline after the pilot. Keep
+futures WebSocket OI and constituent subscriptions separate from this first test.
+
 ## 1 January 2027 · Matched V4 development results
 
 [ATH-032/050 comparison](V4_FORECASTS_2027-01-01.md) reproduced V3 and

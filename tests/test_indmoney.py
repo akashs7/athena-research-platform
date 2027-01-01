@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -234,3 +235,56 @@ def test_denied_chain_does_not_replace_token_or_block_after_close(monkeypatch, t
         assert session.scalar(select(ResearchChain)) is None
     logs = capsys.readouterr().out
     assert "fixture" not in logs and "LoginRejected" in logs and "NIFTY-FUT-2027-02-23" in logs
+    report = json.loads(logs.splitlines()[-1])
+    assert report["kind"] == "indmoney_research_quality"
+    assert report["chains"]["2027-01-05"]["missing"] == 375
+    assert report["history_bars"] == {"INDIA-VIX": 1, "NIFTY-FUT-2027-01-26": 1}
+    assert set(report["review"]) == {"chain_coverage", "quote_timing", "history_coverage"}
+
+
+def test_pilot_expires_without_a_recorder_restart(monkeypatch):
+    monkeypatch.delenv("INDMONEY_RESEARCH", raising=False)
+    assert not service.research_enabled("2027-01-04")
+    monkeypatch.setenv("INDMONEY_RESEARCH", "2027-01-04")
+    assert service.research_enabled("2027-01-04")
+    assert not service.research_enabled("2027-01-05")
+    monkeypatch.setenv("INDMONEY_RESEARCH", "1")
+    assert service.research_enabled("2027-01-05")
+
+
+def test_pilot_report_distinguishes_partial_late_and_absent_minutes():
+    db = create_engine("sqlite://")
+    Base.metadata.create_all(db)
+    end = NOW + timedelta(minutes=3)
+    front = datetime(2027, 1, 5).date()
+    second = front + timedelta(days=7)
+    complete = dict(partial=False, strike_count=21, paired_strikes=21)
+    history = {"INDIA-VIX": 375, "NIFTY-FUT-2027-01-25": 375, "NIFTY-FUT-2027-02-23": 375}
+    with Session(db) as session, session.begin():
+        for expiry in (front, second):
+            for i in range(3):
+                at = NOW + timedelta(minutes=i)
+                session.add(ResearchChain(minute=at, expiry=expiry, requested_at=at,
+                    observed_at=at+timedelta(milliseconds=500), snapshot=complete))
+        for i in range(60):
+            at = NOW + timedelta(seconds=i*3)
+            session.add(BrokerSnapshot(source="indmoney", requested_at=at, observed_at=at,
+                                       snapshot={}, response={}))
+    report = metrics.capture_report(db, NOW, end, [front, second], history)
+    assert not report["review"] and report["quotes"]["median_seconds"] == 3
+    assert report["chains"][str(front)]["p95_latency_ms"] == 500
+    with Session(db) as session, session.begin():
+        session.get(ResearchChain, (NOW, front)).snapshot = dict(complete, partial=True, missing_fields=["iv"])
+        session.get(ResearchChain, (NOW+timedelta(minutes=1), front)).observed_at = NOW+timedelta(minutes=2)
+        session.get(ResearchChain, (NOW+timedelta(minutes=2), front)).observed_at = end
+        session.query(ResearchChain).filter_by(expiry=second).delete()
+        session.query(BrokerSnapshot).filter(BrokerSnapshot.observed_at < NOW+timedelta(seconds=9)).delete()
+        session.add(BrokerSnapshot(source="other", requested_at=NOW, observed_at=NOW, snapshot={}, response={}))
+    report = metrics.capture_report(db, NOW, end, [front, second], history)
+    assert report["review"] == ["chain_coverage", "quote_timing"]
+    assert report["quotes"]["gaps_over_6s"] == 1 and report["quotes"]["max_gap_seconds"] == 9
+    row = report["chains"][str(front)]
+    assert row["partial"] == row["late"] == row["invalid_clock"] == row["missing"] == 1
+    assert row["missing_field_minutes"] == {"iv": 1}
+    assert row["first_missing_ist"] == ["09:32"]
+    assert report["chains"][str(second)]["missing"] == 3

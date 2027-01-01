@@ -55,7 +55,8 @@ joins and quality checks (ATH-032/033) before evaluating combined sources.
 ### INDmoney rollout and V4 work order
 
 1. **Verify the pilot (ATH-006, ATH-014–017).** Deploy with collection off.
-   Enable it outside recording hours for one approved session. Check both
+   Follow the [one-session checklist](OPERATIONS.md#one-session-pilot-checklist)
+   to enable collection for one approved date outside recording hours. Check both
    expiries, field availability, rate limits and the three-second quote
    cadence. Confirm the after-close fetch before scheduling further sessions.
 2. **Build coverage reports and backfills (ATH-014/015, ATH-033).** Report

@@ -1,6 +1,7 @@
 """Opt-in NIFTY research capture using the recorder's in-memory authorization."""
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+import json
 import math
 from threading import Event, Thread
 
@@ -11,12 +12,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from data_platform.indmoney import Client, INDEX, LoginRejected
 from data_platform.storage.models import HistoricalSession, ResearchChain
+from research.indmoney_quality import STRIKE_COUNT, capture_report
 from research.replay import IST, MINUTE, UTC
 from scripts.indmoney_history import archive, bounds, parse_candles
 
 CAPTURE_ERRORS = (requests.RequestException, SQLAlchemyError, ValueError, KeyError, TypeError,
                   IndexError, AttributeError, OverflowError)
-STRIKE_COUNT = 10
 GREEKS = ("delta", "gamma", "theta", "vega")
 
 
@@ -111,9 +112,10 @@ def capture_chain(engine, client, expiry, expected, start, end):
 
 
 def after_close(engine, client, day, futures, start, end):
+    counts = {}
     if datetime.now(UTC) < end or (start, end) != bounds(day):
         print("INDmoney research history skipped: not a completed regular session", day)
-        return
+        return counts
     instruments = {}
     try:
         instruments.update(discover_futures(futures, day))
@@ -132,7 +134,7 @@ def after_close(engine, client, day, futures, start, end):
         print("INDmoney research index discovery failed", type(exc).__name__)
     if not instruments:
         print("INDmoney research history unavailable", day)
-        return
+        return counts
     HistoricalSession.__table__.create(engine, checkfirst=True)
     payload = client.get("historical/1minute", {"scrip-codes": ",".join(instruments.values()),
         "start_time": int(start.timestamp()*1000), "end_time": int(end.timestamp()*1000)}, 20).json()
@@ -147,15 +149,21 @@ def after_close(engine, client, day, futures, start, end):
                          flags=[] if len(bars) == 375 else ["missing_minutes"],
                          missing=375-len(bars), outside_session=sorted(outside.get(day, [])))
             saved = archive(engine, day, name, bars, audit)
+            counts[name] = len(bars)
             print("INDmoney research history", name, day, len(bars), "inserted", saved)
         except CAPTURE_ERRORS as exc:
             print("INDmoney research history invalid", name, day, type(exc).__name__)
+    return counts
+
+
+def chain_expiries(master, day):
+    return sorted({date.fromisoformat(c["expiry"]) for c in master.values()
+                   if c["expiry"] >= day.isoformat()})[:2]
 
 
 def record_chains(engine, client, start, end, stop, master):
     day = start.astimezone(IST).date()
-    expiries = sorted({date.fromisoformat(c["expiry"]) for c in master.values()
-                       if c["expiry"] >= day.isoformat()})[:2]
+    expiries = chain_expiries(master, day)
     expected = {expiry: {} for expiry in expiries}
     for key, item in master.items():
         expiry = date.fromisoformat(item["expiry"])
@@ -165,7 +173,7 @@ def record_chains(engine, client, start, end, stop, master):
             if pair in expected[expiry]:
                 raise ValueError("Ambiguous contract lot")
             expected[expiry][pair] = dict(code=item["code"], contract_key=key)
-    print("INDmoney research", day, "expiries", len(expiries))
+    print("INDmoney research", day, "expiries", *expiries, flush=True)
     ResearchChain.__table__.create(engine, checkfirst=True)
     due = start
     while expiries and due < end:
@@ -204,10 +212,17 @@ def research_capture(engine, token, start, end, master, futures):
             due = end + timedelta(minutes=5)
             if stop.wait(max(0, (due-datetime.now(UTC)).total_seconds())):
                 return
+            day = start.astimezone(IST).date()
+            counts = {}
             try:
-                after_close(engine, client, start.astimezone(IST).date(), futures, start, end)
+                counts = after_close(engine, client, day, futures, start, end)
             except (LoginRejected, *CAPTURE_ERRORS) as exc:
                 print("INDmoney research history stopped", type(exc).__name__)
+            try:
+                report = capture_report(engine, start, end, chain_expiries(master, day), counts)
+                print(json.dumps(report, allow_nan=False), flush=True)
+            except CAPTURE_ERRORS as exc:
+                print("INDmoney research report failed", day, type(exc).__name__, flush=True)
 
     thread = Thread(target=worker, name="indmoney-research", daemon=True)
     thread.start()
