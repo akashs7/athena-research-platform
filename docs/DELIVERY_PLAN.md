@@ -2,7 +2,7 @@
 
 **First release:** run a NIFTY intraday long-option paper bot on the home server with ₹1,00,000 virtual cash. From a phone or laptop, see why it traded or waited, inspect net results, and stop it safely. Closing the browser must not stop the worker. The paper deployment must have no broker order path.
 
-## Current priorities · 31 December 2026
+## Current priorities · 1 January 2027
 
 **Next release: reliable recordings, forecast confidence and intraday range estimates.** Use the
 [six-phase development roadmap](DEVELOPMENT_ROADMAP.md) for scope, priority
@@ -24,7 +24,11 @@ Do not wait for model selection to begin collecting data.
 ### First 15 items
 
 The original starting queue is below. The [V3 comparison](V3_FORECASTS_2026-12-31.md)
-is complete. Next evaluate interval calibration alongside independent feed validation.
+is complete. Next validate [INDmoney research capture](OPERATIONS.md#indmoney-research-capture)
+alongside ATH-006. Before interval calibration or a new model, compare futures
+volume, India VIX and option positioning separately against unchanged V3
+benchmarks on matched windows. Report missing coverage and keep the reserved
+dates out of model selection. Use new dates for observations unavailable in history.
 
 | Order | ID | Work | Evidence to collect |
 |---:|---|---|---|
@@ -47,6 +51,24 @@ is complete. Next evaluate interval calibration alongside independent feed valid
 The queue is not a dependency chain. Enforce isolation (ATH-071), experiment
 tracking (ATH-010) and leakage checks from the first run. Require point-in-time
 joins and quality checks (ATH-032/033) before evaluating combined sources.
+
+### INDmoney rollout and V4 work order
+
+1. **Verify the pilot (ATH-006, ATH-014–017).** Deploy with collection off.
+   Enable it outside recording hours for one approved session. Check both
+   expiries, field availability, rate limits and the three-second quote
+   cadence. Confirm the after-close fetch before scheduling further sessions.
+2. **Build coverage reports and backfills (ATH-014/015, ATH-033).** Report
+   missing instruments, minutes, stale fields and rejected rows by session.
+   Test older futures by expiry and trading symbol, and India VIX by verified
+   index identifier, before expanding to the V3 development dates.
+3. **Extend prospective capture (ATH-014, ATH-018).** Verify futures OI in
+   the streaming feed. Collect constituent observations with dated membership
+   before computing breadth. Never substitute today's constituents for past ones.
+4. **Compare feature groups (ATH-032, ATH-050).** Run the
+   [V4 study](TECHNICAL_STUDY.md#v4-feature-comparisons) as sources qualify.
+   Do not delay historical comparisons while waiting for live chain history.
+   Revisit interval calibration and model architecture after this comparison.
 
 ### Range forecasting
 

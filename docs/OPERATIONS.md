@@ -154,6 +154,29 @@ book observations across steps, so a book can recur. Compare ready scored
 minutes before interpreting completed trades. Open exposure leaves net
 performance undefined. No settings are applied to the worker.
 
+### INDmoney research capture
+
+Off by default. For an approved pilot, set `INDMONEY_RESEARCH=1` in the
+recorder Compose environment **outside recording hours** before creating the
+INDmoney container. Do not restart during recording. No second login or token
+file is needed: the background collector uses a separate HTTP session with the
+recorder's in-memory token and the same F&O instrument list. The account's
+free-tier permissions and shared rate limits have not been verified.
+
+- During the approved session, request the nearest two NIFTY expiries once
+  per minute with `strike_count=10` per side of ATM. Migration `0010` or the
+  collector creates `indmoney_research_chains`. Compare counts per expiry
+  against the number of session minutes (375 on a regular day). Check
+  `snapshot.partial`, `missing_fields`, request-to-receipt delays and the
+  independent recorder's three-second cadence. A partial row is not full
+  coverage. HTTP 4xx stops chain polling for that run without logging in again.
+- Leave the service running through five minutes after a regular close and
+  completion of the [history fetch](HISTORICAL_DATA.md#research-context).
+  Check `INDmoney research` logs for missing instruments, rejected requests
+  and bar counts. Do not run the standalone history CLI concurrently.
+- If primary coverage degrades, disable the flag for the next session.
+  These observations are not independent fill evidence or paper inputs.
+
 ## Event comparison and session grades
 
 The INDmoney recorder uses its existing daily token for the price WebSocket.

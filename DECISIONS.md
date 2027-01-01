@@ -69,6 +69,15 @@ This excludes some late-session decisions. Evaluate LightGBM against both
 benchmarks before adding it to the prediction path. A touch probability does
 not establish which barrier was hit first or whether an option could be traded.
 
+## D007: Share recorder authentication for INDmoney research
+
+**Accepted · 2027-01-01** · [Research capture](docs/OPERATIONS.md#indmoney-research-capture)
+
+A second login can invalidate the recorder's token. Use one login owner and
+separate HTTP sessions for independent quotes and optional research. Keep
+history requests after close and never retry authentication from research.
+Test these additional inputs on matched dates before changing architecture.
+
 ## Updating this log
 
 Append the next stable `D###` with a title, status, date, reason, consequence

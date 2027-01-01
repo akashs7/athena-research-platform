@@ -1,6 +1,6 @@
 # Athena development roadmap
 
-**31 December 2026** · [First 15 items](DELIVERY_PLAN.md#first-15-items) · [Ten-sprint plan](DELIVERY_PLAN.md#sprint-sequence) · [Release checks](DELIVERY_PLAN.md#milestone-sequence)
+**1 January 2027** · [First 15 items](DELIVERY_PLAN.md#first-15-items) · [Ten-sprint plan](DELIVERY_PLAN.md#sprint-sequence) · [Release checks](DELIVERY_PLAN.md#milestone-sequence)
 
 Can Athena identify NIFTY opportunities that remain profitable after realistic
 execution costs, and abstain when the evidence is weak? The [technical study](TECHNICAL_STUDY.md)
@@ -47,6 +47,11 @@ opportunities. The [paper score](ML_DATASET.md#score-scale) is not a probability
 Do not lower the paper threshold to generate trades.
 
 ## Phase 2: Data collection
+
+ATH-014–017 are in progress. The [INDmoney pilot](OPERATIONS.md#indmoney-research-capture)
+targets live option chains and same-day futures and India VIX candles after
+close. Verify field coverage and recording cadence before feature experiments.
+Futures OI, live VIX and derived intraday option OI changes remain open.
 
 Start recording authorized sources now, without waiting for phase 1 results.
 If budget or API capacity is limited, prioritize futures volume and open interest

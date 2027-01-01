@@ -1,12 +1,13 @@
 from datetime import datetime, timedelta, timezone
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from data_platform.indmoney import Client, INDEX, LoginRejected, contracts, normalize
-from data_platform.storage.models import Base, BrokerSnapshot
+from data_platform.storage.models import Base, BrokerSnapshot, HistoricalSession, ResearchChain
+from scripts import indmoney_metrics as metrics
 from scripts import indmoney_service as service
 from research.quotes import contract_key
 
@@ -81,3 +82,122 @@ def test_independent_session_saves_receipts_and_partial_data(monkeypatch):
         assert rows[0].response == PAYLOAD and rows[0].snapshot["books"][KEY] == [101.05, 101.1]
         assert rows[1].snapshot["books"][KEY] is None
         assert all(row.source == "indmoney" for row in rows)
+
+
+def test_chain_receipt_contract_and_partial_metrics(monkeypatch):
+    db = create_engine("sqlite://")
+    Base.metadata.create_all(db)
+    expiry = datetime(2027, 1, 5).date()
+    expected = {(25000, "PE"): dict(code=CODE, contract_key="2027-01-05/25000/PE/65")}
+    leg = dict(security_id="43989", oi=0, previous_oi=18, volume=0,
+               greeks=dict(delta=-.48, theta=-12), top_bid_quantity=0)
+    packet = dict(status="success", data=dict(expiry=str(expiry), underlying_ltp=25001,
+                                             strikes={"25000": {"pe": leg}}))
+    client = Mock()
+    client.get.return_value.json.return_value = packet
+    end = NOW + timedelta(minutes=1)
+    received = NOW + timedelta(seconds=2)
+    clock = Mock()
+    clock.now.side_effect = [NOW, received, NOW, received, NOW, end]
+    monkeypatch.setattr(metrics, "datetime", clock)
+    for _ in range(2):
+        metrics.capture_chain(db, client, expiry, expected, NOW, end)
+    metrics.capture_chain(db, client, expiry + timedelta(days=7), expected, NOW, end)
+    with Session(db) as session:
+        row = session.scalars(select(ResearchChain)).one()
+        assert row.observed_at - row.requested_at == timedelta(seconds=2)
+        assert row.snapshot["partial"] and "iv" in row.snapshot["missing_fields"]
+        saved, = row.snapshot["legs"]
+        assert saved["oi"] == saved["volume"] == 0 and saved["iv"] is None
+        assert saved["delta"] == -.48 and saved["theta"] == -12 and saved["previous_oi"] == 18
+        assert session.scalar(select(BrokerSnapshot)) is None
+    with pytest.raises(ValueError, match="Unexpected"):
+        metrics.chain_snapshot(packet, expiry + timedelta(days=7), expected)
+    for changes in (dict(security_id="999"), dict(volume=-1), dict(iv=float("nan")),
+                    dict(oi=None, volume=None, iv=None)):
+        packet["data"]["strikes"]["25000"]["pe"] = dict(leg, **changes)
+        with pytest.raises(ValueError):
+            metrics.chain_snapshot(packet, expiry, expected)
+
+
+def test_chain_schedule_nearest_two_expiries_no_catch_up(monkeypatch):
+    db = create_engine("sqlite://")
+    clock = Mock()
+    current = [NOW]
+    clock.now.side_effect = lambda tz: current[0]
+    monkeypatch.setattr(metrics, "datetime", clock)
+    stop = Mock()
+    stop.is_set.return_value = False
+    def wait(seconds):
+        current[0] += timedelta(seconds=seconds)
+        return False
+    stop.wait.side_effect = wait
+    client = Mock()
+    def request(path, params, timeout):
+        assert path == "option-chain" and params["strike_count"] == 10
+        expiry = params["expiry"]
+        code = "1" if expiry == "2027-01-05" else "2"
+        current[0] += timedelta(seconds=2)
+        leg = dict(security_id=code, oi=42, iv=12)
+        return Mock(json=lambda: dict(status="success", data=dict(expiry=expiry, underlying_ltp=25001,
+                                                                  strikes={"25000": {"ce": leg}})))
+    client.get.side_effect = request
+    master = contracts([dict(ROW, SECURITY_ID=str(i), EXPIRY_DATE=d) for i, d in enumerate(
+        ["12/29/2026", "01/05/2027", "01/12/2027", "01/19/2027"])])
+    metrics.record_chains(db, client, NOW, NOW+timedelta(minutes=2), stop, master)
+    with Session(db) as session:
+        rows = session.scalars(select(ResearchChain)).all()
+        assert len(rows) == client.get.call_count == 4
+        assert {str(r.expiry) for r in rows} == {"2027-01-05", "2027-01-12"}
+        assert {r.minute.minute for r in rows} == {0, 1}
+        assert all(r.snapshot["legs"][0]["contract_key"].startswith(str(r.expiry)) for r in rows)
+
+
+def test_denied_chain_does_not_replace_token_or_block_after_close(monkeypatch, tmp_path, capsys):
+    db = create_engine("sqlite:///"+str(tmp_path/"research.db"))
+    start, end = metrics.bounds(NOW.date())
+    current = [start]
+    clock = Mock(wraps=datetime)
+    clock.now.side_effect = lambda tz: current[0]
+    monkeypatch.setattr(metrics, "datetime", clock)
+    stop = Mock()
+    stop.is_set.return_value = False
+    def wait(seconds):
+        current[0] += timedelta(seconds=seconds)
+        return False
+    stop.wait.side_effect = wait
+    monkeypatch.setattr(metrics, "Event", lambda: stop)
+    http = MagicMock()
+    http.__enter__.return_value = http
+    monkeypatch.setattr(metrics.requests, "Session", lambda: http)
+    def request(url, **kwargs):
+        assert kwargs["headers"] == {"Authorization": "fixture"}
+        if url.endswith("/option-chain"):
+            return Mock(status_code=403)
+        assert current[0] == end + timedelta(minutes=5)
+        if url.endswith("/instruments"):
+            return Mock(status_code=200, content=b"EXCH,SEGMENT,SECURITY_ID\nNSE,India VIX,55\n")
+        assert url.endswith("/historical/1minute")
+        assert kwargs["params"] == {"scrip-codes": "NFO_11,NFO_12,NIDX_55",
+                                    "start_time": int(start.timestamp()*1000),
+                                    "end_time": int(end.timestamp()*1000)}
+        bar = dict(ts=int(start.timestamp()), o=11, h=12, l=10, c=12, v=75)
+        data = {"NFO_11": dict(candles=[bar]), "NIDX_55": dict(candles=[dict(bar, v=0)])}
+        return Mock(status_code=200, json=lambda: dict(success=True, data=data))
+    http.get.side_effect = request
+    futures = [dict(SECURITY_ID=str(i+10), EXPIRY_DATE=d) for i, d in enumerate(
+        ["12/29/2026", "01/26/2027", "02/23/2027", "03/30/2027"])]
+    for _ in range(2):
+        current[0] = start
+        with metrics.research_capture(db, "fixture", start, end, contracts([ROW]), futures):
+            pass
+    assert http.get.call_count == 6
+    http.post.assert_not_called()
+    with Session(db) as session:
+        rows = session.scalars(select(HistoricalSession).order_by(HistoricalSession.instrument)).all()
+        assert [r.instrument for r in rows] == ["INDIA-VIX", "NIFTY-FUT-2027-01-26"]
+        assert [r.candles[0]["v"] for r in rows] == [0, 75]
+        assert all(not r.audit["eligible"] and r.audit["missing"] == 374 for r in rows)
+        assert session.scalar(select(ResearchChain)) is None
+    logs = capsys.readouterr().out
+    assert "fixture" not in logs and "LoginRejected" in logs and "NIFTY-FUT-2027-02-23" in logs

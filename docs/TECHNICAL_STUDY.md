@@ -192,6 +192,36 @@ In `results`, compare `historical` and `volatility_scaled` under `horizons`
 and `touch_brier` are better. Read `coverage80` alongside `width80`: an
 interval can cover more observations simply by getting wider.
 
+## V4 feature comparisons
+
+Planned experiments, not a new export format or completed results. Each of
+V4.1–V4.5 adds **one group** to the original technical inputs, not to the
+previous experiment. Keep model settings, labels and refit dates fixed within
+each pair. Retain the unchanged V3 range forecasts as separate benchmarks.
+
+| Experiment | Additional inputs | Required evidence |
+|---|---|---|
+| V4.1 | Futures relative volume and spot basis | Contract expiry, roll rule and aligned bars |
+| V4.2 | India VIX level, changes and volatility regime | Verified instrument and complete bars |
+| V4.3 | Advance/decline ratio and participation above VWAP | Dated constituents and coverage by minute |
+| V4.4 | Put-call ratios, OI concentration and intraday changes | Same-contract observations and documented strike coverage |
+| V4.5 | ATM IV, skew, term structure, spreads and displayed size | Matched expiries, valid quotes and receipt times |
+| V4.6 | Groups selected on earlier development sessions | Freeze selection before evaluating on later, unused dates |
+
+Rerun the baseline on each group's exact training and evaluation windows.
+Report lost sessions and minutes, paired session-block uncertainty and results
+by market regime. Do not rank groups scored on different cohorts by raw score.
+Treat backfilled bars as reconstruction only; use completed bars and disclose
+assumed latency. For prospective studies, require observations available by
+decision time. Never backfill missing option snapshots from later quotes.
+Keep the 30 reserved V3 dates outside these experiments.
+
+At 90 minutes, exploratory targets are directional accuracy above both 54%
+and the majority baseline, ROC-AUC above 0.55, and mean absolute errors below
+10.5 bp for maximum rise and 11.5 bp each for maximum fall and total range.
+For nominal 80% intervals, examine 78–82% coverage alongside width and pinball
+loss. These are research goals, not trading thresholds or evidence of profit.
+
 ## Evaluation protocol
 
 1. Verify the manifest and file hashes. Select only accepted 375-minute

@@ -1,5 +1,17 @@
 # Project Status
 
+## 1 January 2027 · INDmoney research capture (ATH-014–017)
+
+Implemented [opt-in collection](OPERATIONS.md#indmoney-research-capture) for
+live option chains and same-day futures and India VIX candles after close.
+Offline fixtures and SQLite verified the shared login path, partial data,
+receipt cutoffs and history retrieval after a denied option-chain request.
+Migration `0010` passed an in-memory upgrade and rollback check.
+
+Not deployed or tested against the account. Verify free-tier access, fields,
+rate limits and independent quote coverage in an approved session before
+matched feature comparisons. ATH-006 remains open; no paper or model changes.
+
 ## 31 December 2026 · V3 historical evaluation
 
 [Matched results](V3_FORECASTS_2026-12-31.md) for ATH-001–005, ATH-007/008

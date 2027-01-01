@@ -29,6 +29,23 @@ for accepted days and 45.9 for the 66 rejected full days. Exclusions
 may bias the [technical study](TECHNICAL_STUDY.md). Preserve the original
 snapshot when revalidating dates.
 
+## Research context
+
+The [opt-in recorder](OPERATIONS.md#indmoney-research-capture) requests only
+the completed regular session, not an older backfill. It resolves the nearest
+two unexpired NIFTY futures from the session's F&O master and India VIX by
+unique NSE index name. It archives returned one-minute OHLCV under
+`NIFTY-FUT-YYYY-MM-DD` (contract expiry) and `INDIA-VIX` in `indmoney_history_1m`.
+The audit retains the broker code, gap count and `eligible=false` to exclude
+these rows from the NIFTY technical dataset. No historical OI is inferred.
+Bar timestamps mark the open, not receipt. After-close data cannot establish
+intraday availability, and index volume is not traded futures volume.
+
+Live option chains are stored separately. Use `observed_at` as the earliest
+possible availability, never the request minute. `previous_oi` is a broker
+field, not the preceding minute's observation. Compare matching contract keys
+and check for gaps before calculating intraday changes.
+
 ## Ingest after close
 
 After deploying this revision, run from `~/athena-postgres/recorder` on the

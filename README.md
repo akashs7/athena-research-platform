@@ -6,7 +6,7 @@ Athena records NIFTY index prices and option order books, replays market session
 
 For contributors and AI assistants: [Working on Athena](AGENTS.md) · [Decision log](DECISIONS.md)
 
-## Offline research · 31 December 2026
+## Offline research · 1 January 2027
 
 Athena now estimates **how far NIFTY might rise or fall**, separately from
 where it might close. The [range study](docs/TECHNICAL_STUDY.md#range-forecasts)
@@ -19,6 +19,12 @@ scaling reduced 90-minute total-range error from 15.65 to 13.04 basis points.
 The nominal 80% interval covered 77.22% of outcomes. The best 90-minute
 directional accuracy remained 50.14%. All 30 reserved dates remain unscored.
 See the [matched study instructions](docs/TECHNICAL_STUDY.md#reproduce).
+
+**Next: [V4 feature comparisons](docs/TECHNICAL_STUDY.md#v4-feature-comparisons).**
+The [INDmoney collector](docs/OPERATIONS.md#indmoney-research-capture) can
+sample live NIFTY option chains and request futures and India VIX candles
+after close using one recorder login. It is off by default. Account access
+and data coverage still need verification; there are no V4 results yet.
 
 ## Last reported server status · 30 December 2026
 

@@ -25,6 +25,16 @@ class Base(DeclarativeBase):
     pass
 
 
+class ResearchChain(Base):
+    """INDmoney NIFTY snapshots, never independent execution evidence."""
+    __tablename__ = "indmoney_research_chains"
+    minute: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    expiry: Mapped[date] = mapped_column(primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    snapshot: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
 class HistoricalSession(Base):
     """A versioned broker backfill, isolated from all observed and live candle tables."""
     __tablename__ = "indmoney_history_1m"

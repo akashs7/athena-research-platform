@@ -9,11 +9,12 @@ from pathlib import Path
 from sqlalchemy import create_engine, insert, select
 from sqlalchemy.engine import URL
 
-from data_platform.indmoney import Client, LoginRejected, normalize
+from data_platform.indmoney import Client, LoginRejected, contracts, normalize
 from data_platform.storage.models import BrokerSnapshot, InstrumentVersion, QuoteSample, IndependentDepth
 from data_platform.storage.indmoney_events import IndependentStream
 from research.quotes import contract_key
 from research.replay import IST, UTC, session_bounds
+from scripts.indmoney_metrics import research_capture
 
 CREDENTIALS = Path("/run/indmoney/credentials.json")
 INTERVAL = 3
@@ -40,8 +41,9 @@ def include_recorded(engine, master, selected, since, until):
                 selected[key] = master[key]["code"]
 
 
-def capture(engine, client, day, start, end, stream=None):
-    master = client.master()
+def capture(engine, client, day, start, end, stream=None, master=None):
+    if master is None:
+        master = client.master()
     expiry = min(v["expiry"] for v in master.values() if v["expiry"] >= day)
     front = {k: v for k, v in master.items() if v["expiry"] == expiry}
     selected = {}
@@ -122,8 +124,17 @@ def run():
                                     stream = IndependentStream(engine, client.token, start, end)
                                 except Exception as exc:
                                     print("INDmoney depth unavailable", type(exc).__name__)
-                            with stream as depth:
-                                capture(engine, client, day, start, end, depth)
+                            metrics = nullcontext()
+                            master = None
+                            if os.getenv("INDMONEY_RESEARCH") == "1":
+                                rows = [row for row in client.instruments("fno")
+                                        if row["EXCH"] == "NSE" and row["INSTRUMENT_NAME"] in ("OPTIDX", "FUTIDX")
+                                        and (row.get("UNDERLYING_SCRIP_NAME") or "").strip().upper() == "NIFTY"]
+                                master = contracts(rows)
+                                futures = [row for row in rows if row["INSTRUMENT_NAME"] == "FUTIDX"]
+                                metrics = research_capture(engine, client.token, start, end, master, futures)
+                            with metrics, stream as depth:
+                                capture(engine, client, day, start, end, depth, master)
                         except LoginRejected:
                             blocked = version
                             client = Client()

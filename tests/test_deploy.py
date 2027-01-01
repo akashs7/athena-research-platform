@@ -21,7 +21,8 @@ def deploy(monkeypatch):
 def test_package(deploy):
     with tarfile.open(fileobj=io.BytesIO(deploy.bundle())) as tar:
         names = set(tar.getnames())
-        assert {"recorder/src/scripts/indmoney_history.py", "worker/src/research/historical_dataset.py",
+        assert {"recorder/src/scripts/indmoney_history.py", "recorder/src/scripts/indmoney_metrics.py",
+                "worker/src/research/historical_dataset.py",
                 "worker/src/research/historical_parquet.py"} <= names
         assert {"recorder/src/data_platform/storage/indmoney_events.py",
                 "worker/src/paper/event_quality.py", "worker/src/research/session_quality.py"} <= names
