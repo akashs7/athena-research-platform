@@ -112,6 +112,13 @@ def record_session(engine, client, day, start, end):
     depth = os.getenv("INDMONEY_DEPTH", "1") == "1"
     research = research_enabled(day)
     oi = os.getenv("INDMONEY_FUTURES_OI") == day
+    constituents = os.getenv("INDMONEY_CONSTITUENTS") == day
+    pilots = [name for name, enabled in (
+        ("INDMONEY_RESEARCH", research), ("INDMONEY_FUTURES_OI", oi),
+        ("INDMONEY_CONSTITUENTS", constituents)) if enabled]
+    if len(pilots) > 1:
+        print("INDmoney conflicting pilots disabled", day, *pilots, flush=True)
+        research = oi = constituents = False
     master = None
     futures = []
     if research or oi:
@@ -123,7 +130,7 @@ def record_session(engine, client, day, start, end):
 
     metrics = research_capture(engine, client.token, start, end, master, futures) if research else nullcontext()
     equities = nullcontext()
-    if os.getenv("INDMONEY_CONSTITUENTS") == day:
+    if constituents:
         equities = constituent_capture(engine, client.token, start, end,
                                        CREDENTIALS.with_name(f"nifty50-{day}.json"))
     with metrics, equities, ExitStack() as feeds:
@@ -145,7 +152,10 @@ def record_session(engine, client, day, start, end):
                 print("INDmoney futures unavailable", type(exc).__name__, flush=True)
         stream = None
         if depth or archive is not None:
-            stream = feeds.enter_context(IndependentStream(engine, client.token, start, end, futures=archive))
+            try:
+                stream = feeds.enter_context(IndependentStream(engine, client.token, start, end, futures=archive))
+            except Exception as exc:
+                print("INDmoney stream unavailable, continuing HTTP", type(exc).__name__, flush=True)
         capture(engine, client, day, start, end, stream if depth else None, master)
 
 

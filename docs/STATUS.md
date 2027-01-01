@@ -1,5 +1,23 @@
 # Project Status
 
+## 1 January 2027 · Recorder and roster preflight (ATH-006, ATH-014–018)
+
+Conflicting pilots now skip all optional collection for that session. A
+failed stream start leaves HTTP polling available and a failed reader start
+stops the writer. Regression tests cover both paths and login rejection.
+
+Both laptop and recorder timed out on the primary roster URL. The
+[NSE fallback](OPERATIONS.md#prepare-a-dated-nifty-50-roster) returned HTTP
+200 with 50 unique EQ symbols and 50 unique ISINs on both hosts, with the
+same SHA-256 prefix `f5ba4027d935`. This checks format and connectivity only.
+Review a new pre-open file for the approved constituent session.
+
+Read-only preflight found both recorder services running, pilot switches
+off or unset and the paper worker paused and flat with no queued commands.
+Local package preview and SQLite migration round trip passed. No deployment
+or pilot activation. Recheck all guards at rollout, release with pilots off
+and request a single option-chain session before futures or equity pilots.
+
 ## 1 January 2027 · Roster preparation and breadth (ATH-018, ATH-037)
 
 Implemented [pre-open and archived roster preparation](OPERATIONS.md#prepare-a-dated-nifty-50-roster)

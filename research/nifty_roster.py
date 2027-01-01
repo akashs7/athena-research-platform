@@ -13,6 +13,31 @@ import requests
 from research.replay import IST, UTC, session_bounds
 
 CURRENT = "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv"
+NSE_CURRENT = "https://archives.nseindia.com/content/indices/ind_nifty50list.csv"
+
+
+def fetch_current(start):
+    for url in (CURRENT, NSE_CURRENT):
+        now = datetime.now(UTC)
+        if now >= start or now.astimezone(IST).date() != start.astimezone(IST).date():
+            raise ValueError("Current roster fetch requires today's pre-open window")
+        try:
+            response = requests.get(url, timeout=12, allow_redirects=False)
+        except requests.exceptions.SSLError:
+            raise
+        except (requests.Timeout, requests.ConnectionError):
+            if url == CURRENT:
+                continue
+            raise
+        if url == CURRENT and 500 <= response.status_code < 600:
+            continue
+        if response.status_code != 200:
+            raise ValueError(f"Official roster HTTP {response.status_code}")
+        raw = response.content
+        received = datetime.now(UTC)
+        if received >= start:
+            raise ValueError("Roster arrived after pre-open window")
+        return url, raw, received
 
 
 def read_roster(raw, start):
@@ -74,18 +99,8 @@ def prepare(start, output, *, archive=None, weights=None):
     dates = []
     fields = {"Symbol", "Series", "ISIN Code"}
     if archive is None:
-        now = datetime.now(UTC)
-        if now >= start or now.astimezone(IST).date() != start.astimezone(IST).date():
-            raise ValueError("Current roster fetch requires today's pre-open window")
-        response = requests.get(CURRENT, timeout=12, allow_redirects=False)
-        if response.status_code != 200:
-            raise ValueError(f"Official roster HTTP {response.status_code}")
-        raw = response.content
-        received = datetime.now(UTC)
-        if received >= start:
-            raise ValueError("Roster arrived after pre-open window")
+        source, raw, received = fetch_current(start)
         dates.append(received)
-        source = CURRENT
     else:
         raw = archive.read_bytes()
         source = archive.name

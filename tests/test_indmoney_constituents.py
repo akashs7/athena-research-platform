@@ -43,6 +43,35 @@ def test_official_download_only_for_current_session_before_open(monkeypatch, tmp
         nifty_roster.prepare(START, tmp_path/"late")
 
 
+@pytest.mark.parametrize("failure", [nifty_roster.requests.Timeout(), Mock(status_code=503)])
+def test_current_nse_fallback_records_source(monkeypatch, tmp_path, failure):
+    raw = ("Symbol,Series,ISIN Code\n" + "".join(
+        f"STOCK{i},EQ,INE{i:09}\n" for i in range(50))).encode()
+    get = Mock(side_effect=[failure, Mock(status_code=200, content=raw)])
+    monkeypatch.setattr(nifty_roster.requests, "get", get)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = START-timedelta(minutes=10)
+    monkeypatch.setattr(nifty_roster, "datetime", clock)
+    meta = nifty_roster.prepare(START, tmp_path)
+    get.assert_called_with(nifty_roster.NSE_CURRENT, timeout=12, allow_redirects=False)
+    assert meta["source"] == nifty_roster.NSE_CURRENT + " sha256:" + nifty_roster.sha256(raw).hexdigest()
+    assert (tmp_path/"nifty50-2026-12-30.csv").read_bytes() == raw
+
+
+def test_roster_fallback_respects_cutoff_and_invalid_responses(monkeypatch, tmp_path):
+    clock = Mock(wraps=datetime)
+    monkeypatch.setattr(nifty_roster, "datetime", clock)
+    before = START-timedelta(seconds=1)
+    for failure in (nifty_roster.requests.Timeout(), Mock(status_code=403),
+                    Mock(status_code=200, content=b"invalid")):
+        get = Mock(side_effect=[failure])
+        monkeypatch.setattr(nifty_roster.requests, "get", get)
+        clock.now.side_effect = [before, START if isinstance(failure, nifty_roster.requests.Timeout) else before]
+        with pytest.raises(ValueError):
+            nifty_roster.prepare(START, tmp_path)
+        assert get.call_count == 1 and not list(tmp_path.iterdir())
+
+
 def test_dated_roster_rejects_late_or_mismatched_weights(tmp_path):
     archive, weights = tmp_path/"archive.csv", tmp_path/"weights.csv"
     archive.write_text("session,available_at,Symbol,Series,ISIN Code\n" + "".join(

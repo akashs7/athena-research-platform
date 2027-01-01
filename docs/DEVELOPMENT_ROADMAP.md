@@ -58,7 +58,8 @@ option OI changes remain open.
 ATH-018 has a [date-limited collector](OPERATIONS.md#nifty-50-constituent-pilot).
 The [roster importer](OPERATIONS.md#prepare-a-dated-nifty-50-roster) and
 [ATH-037 reports](HISTORICAL_DATA.md#breadth-reports-ath-037) are implemented.
-Verify the official source, equity mappings and session coverage before V4.3.
+The NSE archive passed a schema check on 1 January 2027. Verify effective
+membership, equity mappings and session coverage before V4.3.
 Unweighted sessions cannot support weighted breadth.
 
 Start recording authorized sources now, without waiting for phase 1 results.

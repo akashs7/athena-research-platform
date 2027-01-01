@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
@@ -10,6 +11,16 @@ from data_platform.storage import indmoney_events as ws
 from data_platform.storage.models import FuturesTick, IndependentDepth
 
 KEY = "2027-01-05/25000/CE/65"
+
+
+def test_failed_reader_start_stops_archive_writer(monkeypatch):
+    now = datetime.now(timezone.utc)
+    stream = ws.IndependentStream(create_engine("sqlite://"), "fixture", now, now+timedelta(minutes=1))
+    monkeypatch.setattr(stream.reader, "start", Mock(side_effect=RuntimeError("reader")))
+    with pytest.raises(RuntimeError, match="reader"):
+        with stream:
+            pytest.fail("reader did not start")
+    assert stream.shutdown.is_set() and not stream.worker.is_alive()
 
 
 def test_reader_reconnects_resubscribes_and_persists_raw(tmp_path, monkeypatch):

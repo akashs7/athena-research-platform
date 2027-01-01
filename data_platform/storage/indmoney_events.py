@@ -180,7 +180,13 @@ class IndependentStream(BatchArchive):
 
     def __enter__(self):
         super().__enter__()
-        self.reader.start()
+        try:
+            self.reader.start()
+        except Exception:
+            # Failed context entry leaves cleanup to us. Only the writer started.
+            self.shutdown.set()
+            super().__exit__()
+            raise
         return self
 
     def __exit__(self, *exc):

@@ -281,6 +281,48 @@ def test_futures_only_pilot_shares_master_and_fails_closed(monkeypatch, capsys):
     assert client.instruments.call_count == 2
 
 
+@pytest.mark.parametrize("research,oi,equities", [
+    ("1", True, False), ("2026-12-30", False, True), ("0", True, True), ("1", True, True)])
+def test_conflicting_pilots_keep_normal_recording(monkeypatch, capsys, research, oi, equities):
+    day = NOW.date().isoformat()
+    monkeypatch.setenv("INDMONEY_DEPTH", "1")
+    monkeypatch.setenv("INDMONEY_RESEARCH", research)
+    monkeypatch.setenv("INDMONEY_FUTURES_OI", day if oi else "0")
+    monkeypatch.setenv("INDMONEY_CONSTITUENTS", day if equities else "0")
+    for name in ("research_capture", "constituent_capture", "FuturesArchive"):
+        monkeypatch.setattr(service, name, Mock(side_effect=AssertionError(name)))
+    stream, capture, client = MagicMock(), Mock(), Mock()
+    monkeypatch.setattr(service, "IndependentStream", stream)
+    monkeypatch.setattr(service, "capture", capture)
+    db = create_engine("sqlite://")
+    end = NOW + timedelta(minutes=1)
+    service.record_session(db, client, day, NOW, end)
+    capture.assert_called_once_with(db, client, day, NOW, end, stream.return_value.__enter__.return_value, None)
+    client.instruments.assert_not_called()
+    assert "conflicting pilots disabled " + day in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("constructor", [True, False])
+def test_stream_failure_preserves_http_and_propagates_login_rejection(monkeypatch, capsys, constructor):
+    day = NOW.date().isoformat()
+    monkeypatch.setenv("INDMONEY_DEPTH", "1")
+    monkeypatch.setenv("INDMONEY_RESEARCH", "0")
+    monkeypatch.setenv("INDMONEY_FUTURES_OI", "2026-12-31")
+    monkeypatch.setenv("INDMONEY_CONSTITUENTS", "2027-01-04")
+    stream, capture, client = MagicMock(), Mock(side_effect=LoginRejected("expired")), Mock()
+    failing = stream if constructor else stream.return_value.__enter__
+    failing.side_effect = RuntimeError("sensitive")
+    monkeypatch.setattr(service, "IndependentStream", stream)
+    monkeypatch.setattr(service, "capture", capture)
+    db = create_engine("sqlite://")
+    end = NOW + timedelta(minutes=1)
+    with pytest.raises(LoginRejected):
+        service.record_session(db, client, day, NOW, end)
+    capture.assert_called_once_with(db, client, day, NOW, end, None, None)
+    output = capsys.readouterr().out
+    assert "continuing HTTP" in output and "sensitive" not in output and "conflicting" not in output
+
+
 def test_pilot_report_distinguishes_partial_late_and_absent_minutes():
     db = create_engine("sqlite://")
     Base.metadata.create_all(db)

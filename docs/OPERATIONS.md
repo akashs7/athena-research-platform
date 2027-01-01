@@ -190,6 +190,14 @@ regular session. Check concurrent traffic and throttling during the pilot.
 
 #### One-session pilot checklist
 
+Use only one pilot per session. If multiple switches match the IST date
+(including persistent `INDMONEY_RESEARCH=1`), the recorder logs
+`conflicting pilots disabled` with their names and skips all matching pilots.
+Normal polling and configured depth remain active. If stream startup fails,
+`stream unavailable, continuing HTTP` means the HTTP samples can still arrive
+while depth and streamed futures OI are unavailable. Review coverage before
+advancing to another pilot.
+
 1. Release the reviewed commit using the [guarded rollout](DEPLOY.md) with
    research off. Confirm that the worker is paused and flat, and that the
    existing recorder is in standby. Do not bypass the deployment window.
@@ -197,8 +205,8 @@ regular session. Check concurrent traffic and throttling during the pilot.
    protected window, set the date for just the INDmoney service. For example:
 
    ```sh
-   INDMONEY_RESEARCH=2027-01-04 docker compose up -d --no-deps --no-build indmoney
-   docker compose exec -T indmoney printenv INDMONEY_RESEARCH
+   INDMONEY_RESEARCH=2027-01-04 INDMONEY_FUTURES_OI=0 INDMONEY_CONSTITUENTS=0 docker compose up -d --no-deps --no-build indmoney
+   docker compose exec -T indmoney printenv INDMONEY_RESEARCH INDMONEY_FUTURES_OI INDMONEY_CONSTITUENTS
    ```
 
    This override is not persistent across Compose recreations. Check the date
@@ -262,7 +270,12 @@ python -m research.nifty_roster 2026-12-30 data/rosters --archive /path/to/dated
 ```
 
 Without `--archive`, the importer requests the [current Nifty Indices CSV](https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv)
-only on the specified approved IST trading date before open. Schedule it
+only on the specified approved IST trading date before open. On a timeout,
+connection failure (except TLS errors) or HTTP 5xx, it tries the
+[NSE archive CSV](https://archives.nseindia.com/content/indices/ind_nifty50list.csv)
+once if still before open. Allow time for both requests. Redirects, HTTP 4xx
+and invalid membership fail the import. Check the actual URL in `source`.
+Schedule it
 before the recorder starts two minutes before open. It saves the original
 CSV, records receipt time and source hash, and writes `nifty50-YYYY-MM-DD.json`.
 Do not assume the undated list reflects a scheduled rebalance. Review the
