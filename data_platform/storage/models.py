@@ -16,13 +16,33 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, ForeignKey, DateTime, Float, Integer, LargeBinary, String, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, ForeignKey, DateTime, Float, Integer, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.dialects.postgresql import JSONB
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class ConstituentSnapshot(Base):
+    """One NIFTY 50 cash-equity request, never a reconstructed candle."""
+    __tablename__ = "indmoney_constituents"
+    minute: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    roster_digest: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
+class ResearchChain(Base):
+    """INDmoney NIFTY snapshots, never independent execution evidence."""
+    __tablename__ = "indmoney_research_chains"
+    minute: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    expiry: Mapped[date] = mapped_column(primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    snapshot: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
 
 class HistoricalSession(Base):
@@ -245,6 +265,22 @@ class DepthEvent(Base):
     token: Mapped[str] = mapped_column(String(32))
     symbol: Mapped[str] = mapped_column(String(64))
     event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    written_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    raw_payload: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class FuturesTick(Base):
+    """INDmoney research ticks. Last trade time is not the OI publication time."""
+    __tablename__ = "indmoney_futures_ticks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contract: Mapped[str] = mapped_column(String(32))
+    token: Mapped[str] = mapped_column(String(32))
+    oi: Mapped[int | None] = mapped_column(BigInteger)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    ltp: Mapped[float | None] = mapped_column(Float)
+    last_trade_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     written_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     raw_payload: Mapped[bytes] = mapped_column(LargeBinary)

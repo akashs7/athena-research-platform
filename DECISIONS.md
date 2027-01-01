@@ -69,6 +69,29 @@ This excludes some late-session decisions. Evaluate LightGBM against both
 benchmarks before adding it to the prediction path. A touch probability does
 not establish which barrier was hit first or whether an option could be traded.
 
+## D007: Share recorder authentication for INDmoney research
+
+**Accepted · 2027-01-01** · [Research capture](docs/OPERATIONS.md#indmoney-research-capture)
+
+A second login can invalidate the recorder's token. Use one login owner and
+separate HTTP sessions for independent quotes and optional research. Keep
+history requests after close and never retry authentication from research.
+Test these additional inputs on matched dates before changing architecture.
+
+## D008: Keep live and reconstructed breadth separate
+
+**Accepted · 2027-01-01** · [Dated rosters](docs/OPERATIONS.md#prepare-a-dated-nifty-50-roster) · [ATH-037](docs/HISTORICAL_DATA.md#breadth-reports-ath-037)
+
+Use membership known by the session open. Today's list cannot establish past
+membership. Keep unweighted observations when weights are missing, but never
+estimate missing weights or redistribute them across the remaining stocks.
+
+Live quotes include the previous close; archived one-minute candles do not.
+Measure live advances at receipt against the previous close and reconstructed
+advances at bar close against the session open. These answer different
+questions, especially after an overnight gap. Evaluate them separately.
+Estimate session VWAP only from consecutive completed bars.
+
 ## Updating this log
 
 Append the next stable `D###` with a title, status, date, reason, consequence

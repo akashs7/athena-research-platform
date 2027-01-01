@@ -6,6 +6,9 @@ services:
     entrypoint: ["python","-u","-m","scripts.indmoney_service"]
     environment:
       INDMONEY_DEPTH: "${INDMONEY_DEPTH:-1}"
+      INDMONEY_RESEARCH: "${INDMONEY_RESEARCH:-0}"
+      INDMONEY_FUTURES_OI: "${INDMONEY_FUTURES_OI:-0}"
+      INDMONEY_CONSTITUENTS: "${INDMONEY_CONSTITUENTS:-0}"
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]

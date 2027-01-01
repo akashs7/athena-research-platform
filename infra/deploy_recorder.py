@@ -10,6 +10,7 @@ payload = io.BytesIO()
 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
     for pattern in ("config/settings.py", "config/sessions.json", "data_platform/groww_client.py",
                     "data_platform/indmoney.py", "scripts/indmoney_service.py", "scripts/indmoney_history.py",
+                    "scripts/indmoney_metrics.py", "scripts/indmoney_backfill.py", "scripts/indmoney_constituents.py",
                     "data_platform/features/*.py", "data_platform/storage/*.py",
                     "research/*.py", "paper/*.py", "scripts/nifty_session.py", "scripts/recorder_service.py"):
         for p in root.glob(pattern):

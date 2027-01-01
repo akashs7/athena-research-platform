@@ -29,6 +29,100 @@ for accepted days and 45.9 for the 66 rejected full days. Exclusions
 may bias the [technical study](TECHNICAL_STUDY.md). Preserve the original
 snapshot when revalidating dates.
 
+## Constituent observations
+
+The [ATH-018 pilot](OPERATIONS.md#nifty-50-constituent-pilot) uses migration
+`0012` or creates `indmoney_constituents` on first use. Each live batch
+records its request minute, request and receipt times, roster SHA-256,
+publication metadata and per-member identifiers, weights, price, previous
+close and reported volume. Join only after `observed_at`, not at the request
+minute. Quote volume is not a one-minute bar. Missing fields are null, not zero.
+
+After-close OHLCV is archived separately in `indmoney_history_1m` under
+`NSE-EQ-<ISIN>`, with `eligible=false`, the source roster digest, symbol,
+broker code, weight status and gap audit. These bars do not repair missing
+live observations. Do not use a current roster for historical dates or
+calculate weighted breadth from a partially weighted session.
+
+### Breadth reports (ATH-037)
+
+Use the exact [dated JSON](OPERATIONS.md#prepare-a-dated-nifty-50-roster) used
+by the collector. With `DATABASE_URL` pointing to the market archive, run
+the read-only report in a research environment with pandas and a fresh output file:
+
+```sh
+python -m research.breadth data/rosters/nifty50-2027-01-06.json live data/breadth-live.json
+python -m research.breadth data/rosters/nifty50-2027-01-06.json historical data/breadth-history.json
+```
+
+- **Live** compares each observed price with its reported previous close.
+  `at` is receipt time. Missing batches are absent; compare `received` with
+  `expected`. No live VWAP is inferred from cumulative volume.
+- **Historical** compares minute closes with that session's first bar open,
+  not the previous close. `at` is the reconstructed bar close, not proof of
+  receipt. Missing opening bars exclude the stock for that session. A gap
+  invalidates the stock's cumulative VWAP for the rest of the day. The estimate
+  uses volume-weighted `(high + low + close) / 3` from completed bars only.
+  Conflicting archive versions for a member and roster require review.
+- Counts describe covered members. Net breadth is `(advances - declines)/50`;
+  the advance/decline ratio is null without declines. The top-five share
+  measures concentration of absolute returns and is null for a flat basket.
+  Full membership is required for these aggregate features. Published weights
+  enable signed net breadth in percentage points and top-five absolute
+  contribution share. Above-VWAP participation requires 50 valid estimates.
+  Never pool the two reference definitions as one feature.
+
+## Research context
+
+The [opt-in recorder](OPERATIONS.md#indmoney-research-capture) requests only
+the completed regular session, not an older backfill. It resolves the nearest
+two unexpired NIFTY futures from the session's F&O master and India VIX by
+unique NSE index name. It archives returned one-minute OHLCV under
+`NIFTY-FUT-YYYY-MM-DD` (contract expiry) and `INDIA-VIX` in `indmoney_history_1m`.
+The audit retains the broker code, gap count and `eligible=false` to exclude
+these rows from the NIFTY technical dataset. No historical OI is inferred.
+Bar timestamps mark the open, not receipt. After-close data cannot establish
+intraday availability, and index volume is not traded futures volume.
+
+Live option chains are stored separately. Use `observed_at` as the earliest
+possible availability, never the request minute. `previous_oi` is a broker
+field, not the preceding minute's observation. Compare matching contract keys
+and check for gaps before calculating intraday changes.
+
+## V4 context backfill
+
+The [January 1 run](STATUS.md) used the original V3 eligible dates and index
+digests. For each date the nearest two monthly contracts include the expiring
+future through the expiry session. Roll on the following session. Resolve
+[expired contracts](https://api-docs.indstocks.com/contracts/) by trading
+symbol and active contracts from the F&O master. Reject a missing monthly
+expiry. Use [one-minute candles](https://api-docs.indstocks.com/historicalData/)
+and keep missing bars absent. A zero-volume candle remains an observation.
+
+After deploying the updated recorder, run in a UTF-8 shell on the laptop
+after 16:00 IST with no active recorder or other login. The store command
+uses one login. Export reads PostgreSQL without accessing INDmoney. Choose a
+fresh output folder and keep the original dataset unchanged.
+
+```sh
+set -eo pipefail
+inventory() {
+  python -m research.v4_context data/ml/indmoney-v3 data/ml/technical-study-v3/report.json
+}
+inventory | ssh -T home-server 'cd ~/athena-postgres/recorder && docker compose exec -T indmoney python -B -m scripts.indmoney_backfill store'
+inventory | ssh -T home-server 'cd ~/athena-postgres/recorder && docker compose exec -T indmoney python -B -m scripts.indmoney_backfill export' |
+  python -m research.v4_context data/ml/indmoney-v3 data/ml/technical-study-v3/report.json --output data/ml/indmoney-context-review
+```
+
+The original laptop folder is `data/ml/indmoney-context-v1`. Each Parquet
+file joins to V3 on the exact UTC bar close. For each future, basis in bp is
+10,000 times (future close / spot close − 1). Relative volume divides the
+current minute by the mean of the preceding 30 consecutive minutes of that
+contract. Missing history or a zero denominator yields null. VIX is the
+index level divided by 100 and its fractional ten-minute return requires an
+unbroken window. No training, scaling or scoring occurs during export.
+Do not use audit fields, future expiry outcomes or reserved dates as inputs.
+
 ## Ingest after close
 
 After deploying this revision, run from `~/athena-postgres/recorder` on the

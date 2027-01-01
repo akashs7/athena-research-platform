@@ -54,9 +54,12 @@ class Client:
         response.raise_for_status()
         return response
 
+    def instruments(self, source):
+        content = self.get("instruments", {"source": source}, 30).content
+        return csv.DictReader(io.StringIO(content.decode("utf-8-sig")))
+
     def master(self):
-        content = self.get("instruments", {"source": "fno"}, 30).content
-        return contracts(csv.DictReader(io.StringIO(content.decode("utf-8-sig"))))
+        return contracts(self.instruments("fno"))
 
     def quotes(self, codes):
         response = self.get("quotes/full", {"scrip-codes": ",".join([INDEX, *codes])}, 4)

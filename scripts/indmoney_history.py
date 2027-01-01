@@ -16,7 +16,6 @@ from data_platform.indmoney import Client, INDEX
 from data_platform.storage.models import HistoricalSession, IndexSample
 from paper.reconciliation import MAX_BPS, MIN_COVERAGE, minute, nse, reference
 from research.replay import IST, UTC, MINUTE, utc
-from scripts.indmoney_service import CREDENTIALS, market_engine
 
 OPTION = re.compile(r"NIFTY(\d{2}[A-Z]{3}\d{2})\d+(?:CE|PE)")
 
@@ -48,6 +47,10 @@ def historical(client, symbol, first, last, excluded=None):
             if attempt == 2 or (status is not None and status < 500 and status != 429):
                 raise
             time.sleep(2**attempt)
+    return parse_candles(packet, symbol, first, last, excluded)
+
+
+def parse_candles(packet, symbol, first, last, excluded=None):
     if packet.get("success") is not True:
         raise ValueError("History request failed")
     data = packet.get("data") or {}
@@ -193,6 +196,8 @@ def expand(client, engine, first, last, target):
 
 
 def main():
+    from scripts.indmoney_service import CREDENTIALS, market_engine
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("first", type=date.fromisoformat)
     parser.add_argument("--through", type=date.fromisoformat)
