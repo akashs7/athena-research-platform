@@ -34,6 +34,13 @@ current and expired futures and India VIX. The [historical backfill](docs/HISTOR
 covered the 250 eligible V3 dates. The [matched V4 experiments](docs/V4_FORECASTS_2027-01-01.md)
 found no reliable advantage from adding futures or India VIX. Live coverage remains open.
 
+**V4.3 preparation: NIFTY 50 breadth.** [Prepare a dated roster](docs/OPERATIONS.md#prepare-a-dated-nifty-50-roster)
+before the [constituent pilot](docs/OPERATIONS.md#nifty-50-constituent-pilot).
+The [breadth reports](docs/HISTORICAL_DATA.md#breadth-reports-ath-037) compare
+live prices with the previous close and historical candles with the session
+open. They report weighted results only with all 50 weights. The official CSV
+download still needs live verification; V4.3 has not been scored.
+
 ## Last reported server status · 30 December 2026
 
 **Paper worker paused · Feed under review.** [Deployment #9](https://github.com/akashs7/athena-research-platform/actions/runs/52579753188)

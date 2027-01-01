@@ -1,5 +1,15 @@
 # Project Status
 
+## 1 January 2027 · Roster preparation and breadth (ATH-018, ATH-037)
+
+Implemented [pre-open and archived roster preparation](OPERATIONS.md#prepare-a-dated-nifty-50-roster)
+and separate [breadth reports](HISTORICAL_DATA.md#breadth-reports-ath-037).
+Offline fixtures verified publication cutoffs, weight matching, receipt times,
+missing bars and unchanged earlier features after adding later bars. Public
+CSV requests timed out; live schema and availability remain unverified.
+No automatic weight feed, scheduled task, deployment or V4.3 result. Next
+review a sourced 50-member file and validate coverage on an approved session.
+
 ## 1 January 2027 · NIFTY 50 constituent collection (ATH-018)
 
 Implemented a [one-session collector](OPERATIONS.md#nifty-50-constituent-pilot)

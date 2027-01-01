@@ -1,9 +1,7 @@
 """Dated NIFTY 50 equity observations and separate after-close candles."""
 from datetime import datetime, timedelta
-from hashlib import sha256
 import json
 import math
-import re
 
 import requests
 from sqlalchemy import select
@@ -12,42 +10,10 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from data_platform.indmoney import LoginRejected
 from data_platform.storage.models import ConstituentSnapshot, HistoricalSession
+from research.nifty_roster import read_roster
 from research.replay import IST, MINUTE, UTC
 from scripts.indmoney_history import archive, bounds, parse_candles
 from scripts.indmoney_metrics import CAPTURE_ERRORS, background_capture
-
-
-def read_roster(raw, start):
-    roster = json.loads(raw)
-    available = datetime.fromisoformat(roster["available_at"])
-    day = start.astimezone(IST).date()
-    if (roster["session"] != str(day) or not roster["source"].strip()
-            or available.utcoffset() is None or available > min(start, datetime.now(UTC))):
-        raise ValueError("Expected a sourced NIFTY 50 roster known by session open")
-    members = {}
-    isins = set()
-    weights = []
-    for item in roster["members"]:
-        symbol, isin = item["symbol"], item["isin"]
-        if (not re.fullmatch(r"[A-Z0-9&.-]+", symbol) or not re.fullmatch(r"IN[A-Z0-9]{9}[0-9]", isin)
-                or symbol in members or isin in isins):
-            raise ValueError("Invalid or repeated constituent")
-        isins.add(isin)
-        weight = item.get("weight_pct")
-        if weight is not None:
-            if type(weight) not in (int, float) or not 0 < weight <= 100:
-                raise ValueError("Invalid constituent weight")
-            weights.append(weight)
-        members[symbol] = dict(isin=isin, weight_pct=weight)
-    if len(members) != 50:
-        raise ValueError("Expected exactly 50 NIFTY members")
-    # Published percentages may be rounded to two decimals per member.
-    weighted = len(weights) == 50
-    if sum(weights) > 100.25 or (weighted and sum(weights) < 99.75):
-        raise ValueError("Inconsistent weight percentages")
-    meta = dict(session=str(day), source=roster["source"], available_at=available.isoformat(),
-                weighted=weighted, roster_digest=sha256(raw).hexdigest())
-    return meta, members
 
 
 def resolve_equities(members, rows):

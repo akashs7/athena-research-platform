@@ -204,7 +204,7 @@ each pair. Retain the unchanged V3 range forecasts as separate benchmarks.
 |---|---|---|
 | V4.1 | Futures relative volume and spot basis | Contract expiry, roll rule and aligned bars |
 | V4.2 | India VIX level, changes and volatility regime | Verified instrument and complete bars |
-| V4.3 | Advance/decline ratio and participation above VWAP | Dated constituents and coverage by minute |
+| V4.3 | [Breadth and concentration](HISTORICAL_DATA.md#breadth-reports-ath-037) | Compare receipt-based previous-close breadth separately from reconstructed open-relative breadth and VWAP |
 | V4.4 | Put-call ratios, OI concentration and intraday changes | Same-contract observations and documented strike coverage |
 | V4.5 | ATM IV, skew, term structure, spreads and displayed size | Matched expiries, valid quotes and receipt times |
 | V4.6 | Groups selected on earlier development sessions | Freeze selection before evaluating on later, unused dates |

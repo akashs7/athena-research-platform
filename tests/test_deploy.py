@@ -23,7 +23,8 @@ def test_package(deploy):
         names = set(tar.getnames())
         assert {"recorder/src/scripts/indmoney_history.py", "recorder/src/scripts/indmoney_metrics.py",
                 "recorder/src/scripts/indmoney_backfill.py", "recorder/src/scripts/indmoney_constituents.py",
-                "recorder/src/research/indmoney_quality.py",
+                "recorder/src/research/indmoney_quality.py", "recorder/src/research/nifty_roster.py",
+                "worker/src/research/breadth.py",
                 "worker/src/research/historical_dataset.py",
                 "worker/src/research/historical_parquet.py"} <= names
         assert {"recorder/src/data_platform/storage/indmoney_events.py",

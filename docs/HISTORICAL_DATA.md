@@ -44,6 +44,34 @@ broker code, weight status and gap audit. These bars do not repair missing
 live observations. Do not use a current roster for historical dates or
 calculate weighted breadth from a partially weighted session.
 
+### Breadth reports (ATH-037)
+
+Use the exact [dated JSON](OPERATIONS.md#prepare-a-dated-nifty-50-roster) used
+by the collector. With `DATABASE_URL` pointing to the market archive, run
+the read-only report in a research environment with pandas and a fresh output file:
+
+```sh
+python -m research.breadth data/rosters/nifty50-2027-01-06.json live data/breadth-live.json
+python -m research.breadth data/rosters/nifty50-2027-01-06.json historical data/breadth-history.json
+```
+
+- **Live** compares each observed price with its reported previous close.
+  `at` is receipt time. Missing batches are absent; compare `received` with
+  `expected`. No live VWAP is inferred from cumulative volume.
+- **Historical** compares minute closes with that session's first bar open,
+  not the previous close. `at` is the reconstructed bar close, not proof of
+  receipt. Missing opening bars exclude the stock for that session. A gap
+  invalidates the stock's cumulative VWAP for the rest of the day. The estimate
+  uses volume-weighted `(high + low + close) / 3` from completed bars only.
+  Conflicting archive versions for a member and roster require review.
+- Counts describe covered members. Net breadth is `(advances - declines)/50`;
+  the advance/decline ratio is null without declines. The top-five share
+  measures concentration of absolute returns and is null for a flat basket.
+  Full membership is required for these aggregate features. Published weights
+  enable signed net breadth in percentage points and top-five absolute
+  contribution share. Above-VWAP participation requires 50 valid estimates.
+  Never pool the two reference definitions as one feature.
+
 ## Research context
 
 The [opt-in recorder](OPERATIONS.md#indmoney-research-capture) requests only

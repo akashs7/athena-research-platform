@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from data_platform.storage.models import ConstituentSnapshot, HistoricalSession
+from research import breadth, nifty_roster
 from scripts import indmoney_constituents as stocks
 from scripts import indmoney_metrics as metrics
 
@@ -17,6 +18,75 @@ START, END = stocks.bounds(date(2026, 12, 30))
 def roster():
     return dict(session="2026-12-30", source="fixture", available_at="2026-12-29T16:00:00+05:30",
                 members=[dict(symbol=f"STOCK{i}", isin=f"INE{i:09}") for i in range(50)])
+
+
+def test_official_download_only_for_current_session_before_open(monkeypatch, tmp_path):
+    csv = "Company Name,Industry,Symbol,Series,ISIN Code\n" + "".join(
+        f"Example,Bank,STOCK{i},EQ,INE{i:09}\n" for i in range(50))
+    get = Mock(return_value=Mock(status_code=200, content=csv.encode()))
+    monkeypatch.setattr(nifty_roster.requests, "get", get)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = START-timedelta(minutes=20)
+    monkeypatch.setattr(nifty_roster, "datetime", clock)
+    with pytest.raises(ValueError, match="pre-open"):
+        nifty_roster.prepare(START-timedelta(days=1), tmp_path)
+    get.assert_not_called()
+    meta = nifty_roster.prepare(START, tmp_path)
+    assert not meta["weighted"] and meta["available_at"] == clock.now.return_value.isoformat()
+    assert (tmp_path/"nifty50-2026-12-30.csv").read_bytes() == csv.encode()
+    raw = (tmp_path/"nifty50-2026-12-30.json").read_bytes()
+    assert stocks.read_roster(raw, START)[0] == meta
+    with pytest.raises(FileExistsError):
+        nifty_roster.prepare(START, tmp_path)
+    clock.now.side_effect = [START-timedelta(seconds=1), START]
+    with pytest.raises(ValueError, match="arrived"):
+        nifty_roster.prepare(START, tmp_path/"late")
+
+
+def test_dated_roster_rejects_late_or_mismatched_weights(tmp_path):
+    archive, weights = tmp_path/"archive.csv", tmp_path/"weights.csv"
+    archive.write_text("session,available_at,Symbol,Series,ISIN Code\n" + "".join(
+        f"2026-12-30,2026-12-29T10:00:00Z,STOCK{i},EQ,INE{i:09}\n" for i in range(50)))
+    csv = "session,available_at,Symbol,ISIN Code,weight_pct\n" + "".join(
+        f"2026-12-30,2026-12-30T03:30:00Z,STOCK{i},INE{i:09},2\n" for i in range(50))
+    for changed in (csv.replace("03:30", "04:30"), csv.replace("2026-12-30,", "2026-12-29,"),
+                    csv.replace("INE000000000", "INE000000001")):
+        weights.write_text(changed)
+        with pytest.raises(ValueError):
+            nifty_roster.prepare(START, tmp_path, archive=archive, weights=weights)
+    weights.write_text(csv)
+    meta = nifty_roster.prepare(START, tmp_path, archive=archive, weights=weights)
+    assert meta["weighted"] and meta["available_at"] == "2026-12-30T03:30:00+00:00"
+
+
+def test_historical_breadth_is_causal_and_stops_vwap_at_gaps():
+    db = create_engine("sqlite://")
+    prefix = create_engine("sqlite://")
+    HistoricalSession.__table__.create(db)
+    HistoricalSession.__table__.create(prefix)
+    data = roster()
+    for member in data["members"]:
+        member["weight_pct"] = 2
+    raw = json.dumps(data).encode()
+    meta, members = stocks.read_roster(raw, START)
+    for i, (symbol, member) in enumerate(members.items()):
+        bars = [dict(ts=int(START.timestamp())+j*60, o=100, h=102, l=98,
+                     c=101 if i < 30 else 99, v=10) for j in range(3) if not (i == 0 and j == 1)]
+        audit = dict(**meta, **member, symbol=symbol, purpose="nifty50_constituent")
+        stocks.archive(db, START.date(), "NSE-EQ-"+member["isin"], bars, audit)
+        stocks.archive(prefix, START.date(), "NSE-EQ-"+member["isin"], bars[:1], audit)
+    with db.connect() as conn:
+        rows = breadth.report(conn, raw, START, START+timedelta(minutes=3), "historical")["rows"]
+    first, gap, later = rows
+    assert first["at"] == (START+timedelta(minutes=1)).isoformat()
+    assert first["advance_decline_ratio"] == 1.5 and first["net_breadth"] == .2
+    assert first["weighted_net_pct"] == 20 and first["above_vwap_fraction"] == .6
+    assert first["top5_abs_contribution_share"] == pytest.approx(.1)
+    assert gap["missing"] == ["STOCK0"] and gap["weighted_net_pct"] is None
+    assert later["covered"] == 50 and later["vwap_covered"] == 49
+    assert later["above_vwap_fraction"] is None
+    with prefix.connect() as conn:
+        assert breadth.report(conn, raw, START, START+timedelta(minutes=3), "historical")["rows"][0] == first
 
 
 def test_membership_requires_preopen_evidence_and_consistent_weights():
@@ -120,4 +190,15 @@ def test_session_archives_live_and_history_separately(monkeypatch, tmp_path, cap
     report = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert not report["weighted"] and report["complete"] == 373
     assert report["history_gaps"] == {"STOCK0": 375, "STOCK1": 1}
+    with db.connect() as conn:
+        live = breadth.report(conn, path.read_bytes(), START, END, "live")
+        assert live["reference"] == "previous_close" and live["received"] == 374
+        assert live["rows"][0]["at"] == (START+timedelta(seconds=1)).isoformat()
+        assert live["rows"][0]["net_breadth"] is None
+        assert live["rows"][1]["advances"] == 50 and live["rows"][1]["net_breadth"] == 1
+        assert live["rows"][1]["weighted_net_pct"] is None
+        assert live["rows"][1]["above_vwap_fraction"] is None
+        reconstructed = breadth.report(conn, path.read_bytes(), START, END, "historical")
+        assert reconstructed["reference"] == "session_open" and reconstructed["complete"] == 0
+        assert reconstructed["rows"][0]["declines"] == 49
     db.dispose()

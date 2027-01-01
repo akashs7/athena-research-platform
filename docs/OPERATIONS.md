@@ -250,6 +250,36 @@ and `written_at` precedes insertion. Never backdate OI to the last trade.
   quote cadence with the research-off session. A subscription log alone
   does not confirm entitlement, intraday OI updates or price accuracy.
 
+### Prepare a dated NIFTY 50 roster
+
+Run from the project root in the research environment. Use a fresh output
+directory outside version control. The first command is suitable for an
+external pre-open job; the recorder does not install or run a scheduler.
+
+```sh
+python -m research.nifty_roster 2027-01-06 data/rosters
+python -m research.nifty_roster 2026-12-30 data/rosters --archive /path/to/dated-members.csv --weights /path/to/dated-weights.csv
+```
+
+Without `--archive`, the importer requests the [current Nifty Indices CSV](https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv)
+only on the specified approved IST trading date before open. Schedule it
+before the recorder starts two minutes before open. It saves the original
+CSV, records receipt time and source hash, and writes `nifty50-YYYY-MM-DD.json`.
+Do not assume the undated list reflects a scheduled rebalance. Review the
+membership before provisioning the JSON for the [pilot](#nifty-50-constituent-pilot).
+Failures do not fall back to yesterday's list. Existing files are not replaced.
+
+- For `--archive`, prepare a reviewed CSV with columns
+  `session,available_at,Symbol,Series,ISIN Code`. Use 50 NSE `EQ` rows.
+- Either path accepts an optional reviewed `--weights` CSV with columns
+  `session,available_at,Symbol,ISIN Code,weight_pct`. Supply percentages as
+  numbers, not fractions or percent strings. Partial weights remain unweighted.
+- Each dated row needs the exact `YYYY-MM-DD` session and its publication
+  timestamp with offset, e.g. `2026-12-29T18:00:00+05:30`. The latest source
+  time governs availability. Retain original files; hashes identify the
+  versions but cannot verify the declared dates. For dates outside the default
+  calendar, supply a reviewed `--calendar` JSON to both commands and the report.
+
 ### NIFTY 50 constituent pilot
 
 ATH-018 is off by default. Use a separate approved regular session, not the

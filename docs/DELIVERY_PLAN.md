@@ -69,8 +69,9 @@ joins and quality checks (ATH-032/033) before evaluating combined sources.
    [futures OI pilot](OPERATIONS.md#nifty-futures-open-interest-pilot) and verify
    per-contract updates, storage growth and depth continuity. Collect
    [constituent observations](OPERATIONS.md#nifty-50-constituent-pilot) in a
-   separate session. Verify the dated roster, minute coverage and weight
-   availability before computing breadth. Never substitute today's constituents for past ones.
+   separate session. Verify the [dated roster](OPERATIONS.md#prepare-a-dated-nifty-50-roster),
+   minute coverage and weight availability. Run the [ATH-037 reports](HISTORICAL_DATA.md#breadth-reports-ath-037)
+   separately for receipts and candles. Never substitute today's constituents for past ones.
 4. **Compare feature groups (ATH-032, ATH-050).** Run the
    [V4 study](TECHNICAL_STUDY.md#v4-feature-comparisons) as sources qualify.
    Do not delay historical comparisons while waiting for live chain history.

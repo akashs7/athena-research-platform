@@ -56,7 +56,9 @@ is implemented but awaits live verification. Live VIX and derived intraday
 option OI changes remain open.
 
 ATH-018 has a [date-limited collector](OPERATIONS.md#nifty-50-constituent-pilot).
-Verify the equity master and coverage against a sourced roster before ATH-037.
+The [roster importer](OPERATIONS.md#prepare-a-dated-nifty-50-roster) and
+[ATH-037 reports](HISTORICAL_DATA.md#breadth-reports-ath-037) are implemented.
+Verify the official source, equity mappings and session coverage before V4.3.
 Unweighted sessions cannot support weighted breadth.
 
 Start recording authorized sources now, without waiting for phase 1 results.
