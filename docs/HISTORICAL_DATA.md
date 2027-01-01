@@ -29,6 +29,21 @@ for accepted days and 45.9 for the 66 rejected full days. Exclusions
 may bias the [technical study](TECHNICAL_STUDY.md). Preserve the original
 snapshot when revalidating dates.
 
+## Constituent observations
+
+The [ATH-018 pilot](OPERATIONS.md#nifty-50-constituent-pilot) uses migration
+`0012` or creates `indmoney_constituents` on first use. Each live batch
+records its request minute, request and receipt times, roster SHA-256,
+publication metadata and per-member identifiers, weights, price, previous
+close and reported volume. Join only after `observed_at`, not at the request
+minute. Quote volume is not a one-minute bar. Missing fields are null, not zero.
+
+After-close OHLCV is archived separately in `indmoney_history_1m` under
+`NSE-EQ-<ISIN>`, with `eligible=false`, the source roster digest, symbol,
+broker code, weight status and gap audit. These bars do not repair missing
+live observations. Do not use a current roster for historical dates or
+calculate weighted breadth from a partially weighted session.
+
 ## Research context
 
 The [opt-in recorder](OPERATIONS.md#indmoney-research-capture) requests only

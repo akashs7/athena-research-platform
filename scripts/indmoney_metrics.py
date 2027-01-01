@@ -196,8 +196,32 @@ def record_chains(engine, client, start, end, stop, master):
         due = datetime.now(UTC).replace(second=0, microsecond=0)+MINUTE
 
 
-@contextmanager
 def research_capture(engine, token, start, end, master, futures):
+    def collect(client, stop):
+        try:
+            record_chains(engine, client, start, end, stop, master)
+        except (LoginRejected, *CAPTURE_ERRORS) as exc:
+            print("INDmoney research chains stopped", type(exc).__name__)
+        due = end + timedelta(minutes=5)
+        if stop.wait(max(0, (due-datetime.now(UTC)).total_seconds())):
+            return
+        day = start.astimezone(IST).date()
+        counts = {}
+        try:
+            counts = after_close(engine, client, day, futures, start, end)
+        except (LoginRejected, *CAPTURE_ERRORS) as exc:
+            print("INDmoney research history stopped", type(exc).__name__)
+        try:
+            report = capture_report(engine, start, end, chain_expiries(master, day), counts)
+            print(json.dumps(report, allow_nan=False), flush=True)
+        except CAPTURE_ERRORS as exc:
+            print("INDmoney research report failed", day, type(exc).__name__, flush=True)
+
+    return background_capture(token, end, "research", collect)
+
+
+@contextmanager
+def background_capture(token, end, label, collect):
     stop = Event()
 
     def worker():
@@ -206,25 +230,11 @@ def research_capture(engine, token, start, end, master, futures):
             client = Client(http)
             client.token = token
             try:
-                record_chains(engine, client, start, end, stop, master)
-            except (LoginRejected, *CAPTURE_ERRORS) as exc:
-                print("INDmoney research chains stopped", type(exc).__name__)
-            due = end + timedelta(minutes=5)
-            if stop.wait(max(0, (due-datetime.now(UTC)).total_seconds())):
-                return
-            day = start.astimezone(IST).date()
-            counts = {}
-            try:
-                counts = after_close(engine, client, day, futures, start, end)
-            except (LoginRejected, *CAPTURE_ERRORS) as exc:
-                print("INDmoney research history stopped", type(exc).__name__)
-            try:
-                report = capture_report(engine, start, end, chain_expiries(master, day), counts)
-                print(json.dumps(report, allow_nan=False), flush=True)
-            except CAPTURE_ERRORS as exc:
-                print("INDmoney research report failed", day, type(exc).__name__, flush=True)
+                collect(client, stop)
+            except (LoginRejected, OSError, *CAPTURE_ERRORS) as exc:
+                print("INDmoney", label, "stopped", type(exc).__name__, flush=True)
 
-    thread = Thread(target=worker, name="indmoney-research", daemon=True)
+    thread = Thread(target=worker, name="indmoney-"+label, daemon=True)
     thread.start()
     try:
         yield
@@ -234,4 +244,4 @@ def research_capture(engine, token, start, end, master, futures):
         thread.join(timeout=10 if stop.is_set() else 420)
         if thread.is_alive():
             stop.set()
-            print("INDmoney research shutdown timed out")
+            print("INDmoney", label, "shutdown timed out")

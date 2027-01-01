@@ -25,6 +25,16 @@ class Base(DeclarativeBase):
     pass
 
 
+class ConstituentSnapshot(Base):
+    """One NIFTY 50 cash-equity request, never a reconstructed candle."""
+    __tablename__ = "indmoney_constituents"
+    minute: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    roster_digest: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
 class ResearchChain(Base):
     """INDmoney NIFTY snapshots, never independent execution evidence."""
     __tablename__ = "indmoney_research_chains"

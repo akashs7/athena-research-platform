@@ -17,6 +17,7 @@ from research.quotes import contract_key
 from research.indmoney_quality import QUOTE_INTERVAL
 from research.replay import IST, UTC, session_bounds
 from scripts.indmoney_metrics import discover_futures, research_capture
+from scripts.indmoney_constituents import constituent_capture
 
 CREDENTIALS = Path("/run/indmoney/credentials.json")
 INTERVAL = QUOTE_INTERVAL
@@ -121,7 +122,11 @@ def record_session(engine, client, day, start, end):
         futures = [row for row in rows if row["INSTRUMENT_NAME"] == "FUTIDX"]
 
     metrics = research_capture(engine, client.token, start, end, master, futures) if research else nullcontext()
-    with metrics, ExitStack() as feeds:
+    equities = nullcontext()
+    if os.getenv("INDMONEY_CONSTITUENTS") == day:
+        equities = constituent_capture(engine, client.token, start, end,
+                                       CREDENTIALS.with_name(f"nifty50-{day}.json"))
+    with metrics, equities, ExitStack() as feeds:
         if depth:
             try:
                 IndependentDepth.__table__.create(engine, checkfirst=True)

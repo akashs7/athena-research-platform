@@ -250,6 +250,48 @@ and `written_at` precedes insertion. Never backdate OI to the last trade.
   quote cadence with the research-off session. A subscription log alone
   does not confirm entitlement, intraday OI updates or price accuracy.
 
+### NIFTY 50 constituent pilot
+
+ATH-018 is off by default. Use a separate approved regular session, not the
+option-chain or futures OI pilot. No new login is required. Follow the
+[one-session checklist](#one-session-pilot-checklist) for release and timing
+guards. Before startup, provide a reviewed UTF-8 JSON roster in the existing
+read-only INDmoney mount at `/run/indmoney/nifty50-YYYY-MM-DD.json` and set
+`INDMONEY_CONSTITUENTS` to that exact IST session date. `0` and `1` do not
+enable capture. Keep the roster outside the repository.
+
+Example **fragment** with synthetic identifiers; the actual file needs 50 members:
+
+```json
+{
+  "session": "2027-01-06",
+  "source": "Dated index publication and revision identifier",
+  "available_at": "2027-01-05T17:00:00+05:30",
+  "members": [
+    {"symbol": "EXAMPLE", "isin": "INE000000001", "weight_pct": 2.15},
+    {"symbol": "EXAMPLE2", "isin": "INE000000002"}
+  ]
+}
+```
+
+Use an authoritative roster effective on the session date. `available_at` is
+the latest publication time of the included data, with offset, no later than
+loading or market open. The recorder checks these declarations, not their
+authenticity. Use exact NSE `EQ` symbol and ISIN pairs. Duplicate, missing or
+conflicting mappings stop this collector, not independent sampling. Do not
+edit the roster mid-session. Omit unknown weights. Any missing weight means
+`weighted=false` for the whole session. Complete positive percentages must
+sum to 100 within 0.25 percentage points; no weights are imputed or rescaled.
+
+The background collector requests all 50 full quotes once per minute and
+requests same-day candles in ten batches of five starting five minutes after
+close. Check `indmoney_constituent_quality` in the recorder logs. A complete
+regular day has `received=complete=375`, `incomplete_quotes=0`,
+`history_bars=18750` and empty `history_gaps`. Inspect `expected - received`
+separately: missing batches do not count toward `incomplete_quotes`. Missing
+output is not a pass. Verify independent quote timing and review the
+[archive rules](HISTORICAL_DATA.md#constituent-observations) before using the data.
+
 ## Event comparison and session grades
 
 The INDmoney recorder uses its existing daily token for the price WebSocket.

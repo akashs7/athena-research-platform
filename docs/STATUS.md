@@ -1,5 +1,15 @@
 # Project Status
 
+## 1 January 2027 · NIFTY 50 constituent collection (ATH-018)
+
+Implemented a [one-session collector](OPERATIONS.md#nifty-50-constituent-pilot)
+for live equity snapshots and separate after-close one-minute candles.
+Offline tests simulated 375 requests, including a partial quote batch, a
+response at the closing cutoff, and missing history. Migration `0012` passed
+an in-memory SQLite upgrade and rollback. No deployment or live equity check.
+Next obtain a dated roster, verify all 50 NSE mappings and measure coverage
+on an approved session. Missing weights preclude weighted analysis.
+
 ## 1 January 2027 · Futures open interest capture (ATH-014)
 
 Implemented an opt-in, date-limited [futures WebSocket pilot](OPERATIONS.md#nifty-futures-open-interest-pilot).
