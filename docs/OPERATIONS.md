@@ -219,6 +219,37 @@ regular session. Check concurrent traffic and throttling during the pilot.
    validation container. Review both price and event comparisons. An empty
    `review` list alone does not verify prices, market freshness or trading readiness.
 
+### NIFTY futures open interest pilot
+
+Use a separate approved session **after** the option-chain pilot. Leave
+`INDMONEY_RESEARCH=0` and keep the normal depth setting. Outside recording
+hours, set `INDMONEY_FUTURES_OI` in recorder Compose to that session's exact
+`YYYY-MM-DD` IST date. The default `0` is off; `1` does not enable continuous
+capture. Follow the same approval, release and recreation checks as for the
+one-session pilot. No additional login or price connection is needed.
+
+The recorder resolves the front and next unexpired NIFTY futures from the
+daily F&O master. Missing or ambiguous mappings disable futures capture.
+It subscribes to [full mode](https://api-docs.indstocks.com/Websockets/)
+alongside the existing option depth subscription. Migration `0011` or the
+enabled recorder creates `indmoney_futures_ticks`. Each matched in-session
+message, including duplicates, goes to its own bounded writer with the raw
+payload, expiry-based contract name, token, OI, volume, LTP and four clocks.
+`last_trade_at` is the last trade, **not** the OI update time. `sent_at` is
+broker send time, `received_at` is the earliest possible local availability,
+and `written_at` precedes insertion. Never backdate OI to the last trade.
+
+- Check `indmoney_futures` counts for saved, dropped, queued and failed writes.
+  Queue pressure, connection outages or abrupt shutdown can lose ticks.
+  Check database growth before a second session.
+- `indmoney_futures_quality` reports cumulative processed ticks per contract
+  before database commit, not guaranteed saves. Compare missing or invalid
+  OI, explicit zero OI, changes between consecutive valid values, missing
+  volume and suspect clocks. No changes do not prove the feed is current.
+- Verify both contracts in the archive and compare the normal depth and
+  quote cadence with the research-off session. A subscription log alone
+  does not confirm entitlement, intraday OI updates or price accuracy.
+
 ## Event comparison and session grades
 
 The INDmoney recorder uses its existing daily token for the price WebSocket.

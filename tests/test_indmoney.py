@@ -252,6 +252,35 @@ def test_pilot_expires_without_a_recorder_restart(monkeypatch):
     assert service.research_enabled("2027-01-05")
 
 
+def test_futures_only_pilot_shares_master_and_fails_closed(monkeypatch, capsys):
+    db = create_engine("sqlite://")
+    client = Mock(token="fixture")
+    rows = [dict(ROW, INSTRUMENT_NAME="FUTIDX", SECURITY_ID=str(i+10), EXPIRY_DATE=d)
+            for i, d in enumerate(["12/29/2026", "01/25/2027", "02/23/2027", "03/30/2027"])]
+    client.instruments.return_value = [ROW, dict(rows[1], UNDERLYING_SCRIP_NAME="BANKNIFTY",
+                                               SECURITY_ID="999"), *rows]
+    stream, capture = MagicMock(), Mock()
+    monkeypatch.setattr(service, "IndependentStream", stream)
+    monkeypatch.setattr(service, "capture", capture)
+    monkeypatch.setenv("INDMONEY_DEPTH", "0")
+    monkeypatch.setenv("INDMONEY_RESEARCH", "0")
+    monkeypatch.setenv("INDMONEY_FUTURES_OI", "2026-12-30")
+    day = NOW.date().isoformat()
+    service.record_session(db, client, day, NOW, NOW+timedelta(minutes=1))
+    client.instruments.assert_called_once_with("fno")
+    client.login.assert_not_called()
+    assert stream.call_args.args[1] == "fixture"
+    assert stream.call_args.kwargs["futures"].mapping == {
+        "11": "NIFTY-FUT-2027-01-25", "12": "NIFTY-FUT-2027-02-23"}
+    assert capture.call_args.args[-2:] == (None, contracts([ROW]))
+    client.instruments.return_value.append(dict(rows[1], SECURITY_ID="12"))
+    service.record_session(db, client, day, NOW, NOW+timedelta(minutes=1))
+    assert "futures unavailable" in capsys.readouterr().out
+    service.record_session(db, client, "2026-12-31", NOW+timedelta(days=1), NOW+timedelta(days=1, minutes=1))
+    assert stream.call_count == 1 and capture.call_count == 3
+    assert client.instruments.call_count == 2
+
+
 def test_pilot_report_distinguishes_partial_late_and_absent_minutes():
     db = create_engine("sqlite://")
     Base.metadata.create_all(db)

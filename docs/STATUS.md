@@ -1,5 +1,14 @@
 # Project Status
 
+## 1 January 2027 · Futures open interest capture (ATH-014)
+
+Implemented an opt-in, date-limited [futures WebSocket pilot](OPERATIONS.md#nifty-futures-open-interest-pilot).
+Offline tests verified shared depth and full subscriptions across reconnects,
+raw duplicate retention, zero versus missing OI, and separate storage.
+Migration `0011` passed an in-memory SQLite upgrade and rollback check.
+Not deployed. Confirm account support, actual update frequency and storage
+growth on a separate session after the chain pilot. No historical OI inferred.
+
 ## 1 January 2027 · Track A pilot preparation (ATH-006, ATH-016/017, ATH-033)
 
 Added a [one-session setting and automated coverage report](OPERATIONS.md#one-session-pilot-checklist)

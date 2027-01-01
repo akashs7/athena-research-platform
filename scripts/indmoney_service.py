@@ -1,21 +1,22 @@
 """Independent NIFTY sampling process. No Groww credentials or trading access required."""
 import json
 import os
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import create_engine, insert, select
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import SQLAlchemyError
 
 from data_platform.indmoney import Client, LoginRejected, contracts, normalize
-from data_platform.storage.models import BrokerSnapshot, InstrumentVersion, QuoteSample, IndependentDepth
-from data_platform.storage.indmoney_events import IndependentStream
+from data_platform.storage.models import BrokerSnapshot, FuturesTick, InstrumentVersion, QuoteSample, IndependentDepth
+from data_platform.storage.indmoney_events import FuturesArchive, IndependentStream
 from research.quotes import contract_key
 from research.indmoney_quality import QUOTE_INTERVAL
 from research.replay import IST, UTC, session_bounds
-from scripts.indmoney_metrics import research_capture
+from scripts.indmoney_metrics import discover_futures, research_capture
 
 CREDENTIALS = Path("/run/indmoney/credentials.json")
 INTERVAL = QUOTE_INTERVAL
@@ -106,6 +107,43 @@ def market_engine():
         connect_args={"connect_timeout": 5, "options": "-c statement_timeout=10000"})
 
 
+def record_session(engine, client, day, start, end):
+    depth = os.getenv("INDMONEY_DEPTH", "1") == "1"
+    research = research_enabled(day)
+    oi = os.getenv("INDMONEY_FUTURES_OI") == day
+    master = None
+    futures = []
+    if research or oi:
+        rows = [row for row in client.instruments("fno")
+                if row["EXCH"] == "NSE" and row["INSTRUMENT_NAME"] in ("OPTIDX", "FUTIDX")
+                and (row.get("UNDERLYING_SCRIP_NAME") or "").strip().upper() == "NIFTY"]
+        master = contracts(rows)
+        futures = [row for row in rows if row["INSTRUMENT_NAME"] == "FUTIDX"]
+
+    metrics = research_capture(engine, client.token, start, end, master, futures) if research else nullcontext()
+    with metrics, ExitStack() as feeds:
+        if depth:
+            try:
+                IndependentDepth.__table__.create(engine, checkfirst=True)
+            except SQLAlchemyError as exc:
+                print("INDmoney depth unavailable", type(exc).__name__)
+                depth = False
+        archive = None
+        if oi:
+            try:
+                instruments = discover_futures(futures, start.astimezone(IST).date())
+                if len(instruments) != 2 or set(instruments.values()) & {v["code"] for v in master.values()}:
+                    raise ValueError("Expected two unambiguous NIFTY futures")
+                FuturesTick.__table__.create(engine, checkfirst=True)
+                archive = feeds.enter_context(FuturesArchive(engine, start, end, instruments))
+            except (SQLAlchemyError, ValueError, KeyError, TypeError, AttributeError, IndexError, RuntimeError) as exc:
+                print("INDmoney futures unavailable", type(exc).__name__, flush=True)
+        stream = None
+        if depth or archive is not None:
+            stream = feeds.enter_context(IndependentStream(engine, client.token, start, end, futures=archive))
+        capture(engine, client, day, start, end, stream if depth else None, master)
+
+
 def run():
     engine = market_engine()
     calendar = json.loads(Path("config/sessions.json").read_text())
@@ -123,24 +161,7 @@ def run():
                         BrokerSnapshot.__table__.create(engine, checkfirst=True)
                         try:
                             client.login(json.loads(CREDENTIALS.read_bytes()), datetime.now(UTC))
-                            stream = nullcontext()
-                            if os.getenv("INDMONEY_DEPTH", "1") == "1":
-                                try:
-                                    IndependentDepth.__table__.create(engine, checkfirst=True)
-                                    stream = IndependentStream(engine, client.token, start, end)
-                                except Exception as exc:
-                                    print("INDmoney depth unavailable", type(exc).__name__)
-                            metrics = nullcontext()
-                            master = None
-                            if research_enabled(day):
-                                rows = [row for row in client.instruments("fno")
-                                        if row["EXCH"] == "NSE" and row["INSTRUMENT_NAME"] in ("OPTIDX", "FUTIDX")
-                                        and (row.get("UNDERLYING_SCRIP_NAME") or "").strip().upper() == "NIFTY"]
-                                master = contracts(rows)
-                                futures = [row for row in rows if row["INSTRUMENT_NAME"] == "FUTIDX"]
-                                metrics = research_capture(engine, client.token, start, end, master, futures)
-                            with metrics, stream as depth:
-                                capture(engine, client, day, start, end, depth, master)
+                            record_session(engine, client, day, start, end)
                         except LoginRejected:
                             blocked = version
                             client = Client()

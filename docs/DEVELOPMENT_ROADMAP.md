@@ -51,7 +51,9 @@ Do not lower the paper threshold to generate trades.
 ATH-014–017 are in progress. The [INDmoney pilot](OPERATIONS.md#indmoney-research-capture)
 targets live option chains and same-day futures and India VIX candles after
 close. Verify field coverage and recording cadence before feature experiments.
-Futures OI, live VIX and derived intraday option OI changes remain open.
+The [futures OI pilot](OPERATIONS.md#nifty-futures-open-interest-pilot)
+is implemented but awaits live verification. Live VIX and derived intraday
+option OI changes remain open.
 
 Start recording authorized sources now, without waiting for phase 1 results.
 If budget or API capacity is limited, prioritize futures volume and open interest

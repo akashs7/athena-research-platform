@@ -65,8 +65,10 @@ joins and quality checks (ATH-032/033) before evaluating combined sources.
    the original 250 V3 dates. [V4.1 and V4.2](V4_FORECASTS_2027-01-01.md)
    were evaluated separately on 220 development dates. Keep the 30 reserved
    dates out of selection and proceed with ATH-118 alongside live capture checks.
-3. **Extend prospective capture (ATH-014, ATH-018).** Verify futures OI in
-   the streaming feed. Collect constituent observations with dated membership
+3. **Extend prospective capture (ATH-014, ATH-018).** Run the separate
+   [futures OI pilot](OPERATIONS.md#nifty-futures-open-interest-pilot) and verify
+   per-contract updates, storage growth and depth continuity. Collect
+   constituent observations with dated membership
    before computing breadth. Never substitute today's constituents for past ones.
 4. **Compare feature groups (ATH-032, ATH-050).** Run the
    [V4 study](TECHNICAL_STUDY.md#v4-feature-comparisons) as sources qualify.
